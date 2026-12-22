@@ -5,6 +5,7 @@
     pages   الصفحة (أو القطعة): رقمُها في الملفّ، ورقمُها المطبوع إن عُرف، وطريقةُ قراءتها (نصُّ الملفّ أو القراءة الآليّة)،
             والرأسُ والمتنُ والحاشيةُ كلٌّ في حقل، ومواضعُ أسطرها مضغوطةً (لتظليل الموضع في صورة الصفحة)
     toc     عناوينُ الكتاب (من فهرسه المدمج في الملفّ، أو عناوين وورد)
+    roots   كلُّ كلمةٍ (صيغةٍ مطبَّعة) في المكتبة وجذرُها وعددُ ورودها، للبحث بالجذر (judhur.py)
     fts     جدولُ البحث: لكلّ صفحةٍ صفّان، المتنُ والحاشية، وفي كلٍّ النصُّ مطبَّعًا ورسمُه المجرّد.
             رقمُ الصفّ = رقمُ الصفحة × ٢ + (٠ للمتن، ١ للحاشية). ولا يحفظ نصًّا: النصُّ في pages وحدها.
 """
@@ -46,6 +47,9 @@ CREATE TABLE IF NOT EXISTS pages(
 CREATE INDEX IF NOT EXISTS pages_book ON pages(book_id, n);
 CREATE TABLE IF NOT EXISTS toc(book_id INTEGER, n INTEGER, level INTEGER, title TEXT);
 CREATE INDEX IF NOT EXISTS toc_book ON toc(book_id, n);
+CREATE TABLE IF NOT EXISTS roots(form TEXT NOT NULL, root TEXT NOT NULL, n INTEGER DEFAULT 0, src TEXT,
+  PRIMARY KEY(form, root));
+CREATE INDEX IF NOT EXISTS roots_root ON roots(root);
 """
 FTS = "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(norm, rasm, content='', tokenize='unicode61 remove_diacritics 0')"
 LAYERS = {"body": 0, "foot": 1}

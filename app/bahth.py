@@ -10,6 +10,8 @@
   خيارات:
     --exact               بلا سوابق
     --rasm                بحثٌ متسامحٌ بالرسم المجرّد: يجد الكلمة وإن أخطأت القراءةُ الآليّة في نقاطها
+    --root                بالجذر: كلُّ كلمةٍ بصيغها الموجودة في الكتب (قال ← يقول، مقالة، فقال…)؛
+                          وفي صيغة المتمرّس: علامةُ ~ قبل الكلمة (~قال AND الحق)
     --layer body|foot     المتنُ وحده أو الحاشيةُ وحدها (الأصل: كلاهما)
     --book 3,5            في كتبٍ بعينها (أرقامُها من maktaba.py books)
     --facet               عددُ المواضع في كلّ كتاب (لقائمة الكتب) بدل المواضع نفسها
@@ -52,15 +54,30 @@ def _q(w: str, star: bool = False) -> str:
     return '"%s"%s' % (w.replace('"', ""), "*" if star else "")
 
 
-def _forms(w: str, exact: bool, rasm: bool) -> list:
+def _forms(w: str, exact: bool, rasm: bool, root: bool = False, con=None) -> list:
+    if root:
+        import judhur
+        fs = judhur.forms(con, w)[0]
+        if fs:
+            ROOT_INFO.append({"word": w, "roots": judhur.roots_of(con, w), "forms": fs,
+                              "cut": len(fs) > judhur.LIMIT})
+            return fs
+        ROOT_INFO.append({"word": w, "roots": [], "forms": [], "cut": False})
     forms = sorted({w} if exact else arabic.variants(w))
     return sorted({arabic.rasm(f) for f in forms}) if rasm else forms
 
 
-def build(mode: str, toks: list, exact: bool, rasm: bool, dist: int = 10) -> tuple:
-    """(تعبيرُ البحث النصّيّ، وتسلسلاتُ الكلمات للتظليل: قائمةُ [(كلمة، بادئة)])."""
+# ما بُحث به لكلّ كلمةٍ في البحث بالجذر (جذرُها وصيغُها)، لتعرضه الواجهة
+ROOT_INFO = []
+
+
+def build(mode: str, toks: list, exact: bool, rasm: bool, dist: int = 10, root: bool = False, con=None) -> tuple:
+    """(تعبيرُ البحث النصّيّ، وتسلسلاتُ الكلمات للتظليل: قائمةُ [(كلمة، بادئة)]).
+    وفي البحث بالجذر قد تكون «الكلمة» في التسلسل مجموعةً من الصيغ (frozenset)، تُطابَق أيُّها."""
     if not toks:
         common.die("لا كلمةَ في السؤال.")
+    if root:
+        return _build_root(mode, toks, dist, con)
     conv = (lambda w: arabic.rasm(w)) if rasm else (lambda w: w)
     if mode == "phrase":
         first, rest = toks[0], [(conv(w), s) for w, s in toks[1:]]
@@ -83,10 +100,54 @@ def build(mode: str, toks: list, exact: bool, rasm: bool, dist: int = 10) -> tup
     common.die("طريقةُ بحثٍ غير معروفة: " + mode)
 
 
+def _build_root(mode: str, toks: list, dist: int, con) -> tuple:
+    """البحثُ بالجذر: كلُّ كلمةٍ مجموعةُ OR من صيغها. والعبارةُ والتقاربُ لا يقبلان الاختيار داخلهما في جدول البحث،
+    فيُبحث بـAND ثمّ تُصفّى الصفحاتُ بتتابع الكلمات (أو تقاربها) في check_root."""
+    groups, sets = [], []
+    for w, star in toks:
+        forms = [w] if star else _forms(w, False, False, True, con)
+        groups.append("(" + " OR ".join(_q(f, star) for f in forms) + ")")
+        sets.append((frozenset(forms) if not star else w, star))
+    if mode == "any":
+        return " OR ".join(groups), [[x] for x in sets]
+    if mode == "words":
+        return " AND ".join(groups), [[x] for x in sets]
+    if mode in ("phrase", "near"):
+        return " AND ".join(groups), [sets]
+    common.die("طريقةُ بحثٍ غير معروفة: " + mode)
+
+
+def check_root(mode: str, seqs: list, dist: int = 10):
+    """مُصفّي الصفحات للعبارة والتقارب بالجذر: هل في النصّ الكلماتُ متتابعةً (أو بينها dist كلمةً فأقلّ)؟"""
+    if mode == "phrase" and len(seqs[0]) > 1:
+        return lambda raw: bool(find_spans(raw, seqs, False))
+    if mode == "near":
+        return lambda raw: near_ok(raw, seqs[0], dist)
+    return None
+
+
+def _hit(have: str, w, star: bool) -> bool:
+    if isinstance(w, frozenset):
+        return have in w
+    return have.startswith(w) if star else have == w
+
+
+def near_ok(raw: str, seq: list, dist: int) -> bool:
+    """أفي النصّ كلُّ كلماتِ seq في نافذةٍ لا تزيد على dist كلمةً بين أوّلها وآخرها؟"""
+    words = [t[0] for t in arabic.tokens(arabic.normalize_map(raw)[0])]
+    pos = [[i for i, have in enumerate(words) if _hit(have, w, s)] for w, s in seq]
+    if not all(pos):
+        return False
+    for i in pos[0]:
+        if all(any(abs(j - i) <= dist + 1 for j in p) for p in pos[1:]):
+            return True
+    return False
+
+
 _OPS = {"AND", "OR", "NOT", "NEAR"}
 
 
-def raw_query(text: str, rasm: bool) -> tuple:
+def raw_query(text: str, rasm: bool, con=None) -> tuple:
     """صيغةُ المتمرّس: تُطبَّع كلماتُها وتبقى أدواتُها."""
     out, seqs = [], []
     for tok in re.findall(r'"[^"]*"\*?|\(|\)|,|\S+', text):
@@ -95,6 +156,13 @@ def raw_query(text: str, rasm: bool) -> tuple:
             continue
         if tok.isdigit() and out and out[-1] == ",":
             out.append(tok)
+            continue
+        if tok.startswith("~") and con is not None and not rasm:     # ~قال: الكلمةُ بصيغ جذرها
+            w = arabic.normalize(tok[1:]).split()
+            if w:
+                forms = _forms(w[0], False, False, True, con)
+                out.append("(" + " OR ".join(_q(f) for f in forms) + ")")
+                seqs.append([(frozenset(forms), False)])
             continue
         star = tok.endswith("*")
         body = tok.rstrip("*").strip('"')
@@ -122,7 +190,7 @@ def find_spans(raw: str, seqs: list, rasm: bool) -> list:
             ok = True
             for j, (w, star) in enumerate(seq):
                 have = words[i + j]
-                if not (have.startswith(w) if star else have == w):
+                if not _hit(have, w, star):
                     ok = False
                     break
             if ok:
@@ -207,7 +275,8 @@ def coverage_line(cv: dict) -> str:
 # ───────────────────────── البحث ─────────────────────────
 
 def search(con, expr: str, seqs: list, rasm: bool, layers=(0, 1), books=None, order: str = "book",
-           include_missing: bool = False, fann: str = None) -> list:
+           include_missing: bool = False, fann: str = None, check=None) -> list:
+    """check: مُصفٍّ على نصّ الصفحة (للعبارة والتقارب بالجذر)؛ ما لم يجتزه لا يُعدّ نتيجة."""
     rows = store.match(con, expr, "rasm" if rasm else "norm")
     rows = [r for r in rows if r[1] in layers]
     if not rows:
@@ -231,6 +300,8 @@ def search(con, expr: str, seqs: list, rasm: bool, layers=(0, 1), books=None, or
         if r["state"] == "missing" and not include_missing:
             continue
         hits.append({"page_id": pid, "layer": layer, "score": sc, "row": r})
+    if check is not None:
+        hits = [h for h in hits if check(text_of(con, h["page_id"], h["layer"]))]
     if order == "rank":
         hits.sort(key=lambda h: h["score"])
     else:
@@ -271,6 +342,34 @@ def facet(con, hits: list, seqs: list, rasm: bool) -> list:
     return out
 
 
+def _roots_ready(con) -> bool:
+    import judhur
+    try:
+        return judhur.ready(con)
+    except Exception:
+        return False
+
+
+def root_info() -> list:
+    """لكلّ كلمةٍ بُحث بجذرها: جذرُها مفرَّقًا، وصيغُها، وهل قُطعت القائمة (لمخرجات --json)."""
+    import judhur
+    return [{"word": x["word"], "roots": [judhur.spell(r) for r in x["roots"]], "forms": x["forms"],
+             "cut": x["cut"]} for x in ROOT_INFO] or None
+
+
+def root_lines() -> list:
+    out = []
+    for x in root_info() or []:
+        if not x["roots"]:
+            out.append("«%s»: لا جذرَ لها (أداةٌ أو علمٌ أو كلمةٌ غير معروفة)، فبُحث بها وبسوابقها" % x["word"])
+            continue
+        fs = x["forms"]
+        out.append("«%s» بجذر (%s): %s%s (%s)" % (x["word"], "، ".join(x["roots"]), "، ".join(fs[:12]),
+                                                 "…" if len(fs) > 12 else "",
+                                                 count_word(len(fs), "صيغةٌ واحدة", "صيغتان", "صيغ", "صيغةً")))
+    return out
+
+
 def main() -> int:
     setup_io()
     ap = argparse.ArgumentParser(prog="bahth.py", description="البحثُ في مخزن النصّ")
@@ -282,6 +381,7 @@ def main() -> int:
     ap.add_argument("--query")
     ap.add_argument("--exact", action="store_true")
     ap.add_argument("--rasm", action="store_true")
+    ap.add_argument("--root", action="store_true")
     ap.add_argument("--layer", choices=["body", "foot", "all"], default="all")
     ap.add_argument("--book")
     ap.add_argument("--facet", action="store_true")
@@ -293,36 +393,48 @@ def main() -> int:
     ap.add_argument("--include-missing", action="store_true")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
+    if a.root and (a.rasm or a.exact):
+        common.die("البحثُ بالجذر لا يجتمع مع %s: الجذرُ يشمل السوابقَ أصلًا، ولا يُستخرج جذرُ كلمةٍ أخطأت نقاطُها."
+                   % ("التسامح مع أخطاء النقاط" if a.rasm else "«بلا سوابق»"))
+    try:
+        con = store.connect(readonly=True)
+    except FileNotFoundError as e:
+        common.die(str(e))
+    root_con = None
+    if a.root or (a.query and "~" in a.query):
+        if not _roots_ready(con):
+            common.die("لم يُجهَّز البحثُ بالجذر بعد: يُبنى جدولُ الجذور مع تحديث المكتبة (maktaba.py roots).")
+        root_con = con
+    check = None
     if a.query:
-        mode, (expr, seqs) = "query", raw_query(a.query, a.rasm)
+        mode, (expr, seqs) = "query", raw_query(a.query, a.rasm, root_con)
     else:
         mode, text = next(((m, v) for m, v in (("words", a.words), ("any", a.any), ("near", a.near),
                                                 ("phrase", a.phrase)) if v), (None, None))
         if not mode:
             ap.print_help()
             return 2
-        expr, seqs = build(mode, query_tokens(text), a.exact, a.rasm, a.dist)
-    try:
-        con = store.connect(readonly=True)
-    except FileNotFoundError as e:
-        common.die(str(e))
+        expr, seqs = build(mode, query_tokens(text), a.exact, a.rasm, a.dist, a.root, root_con)
+        if a.root:
+            check = check_root(mode, seqs, a.dist)
     layers = {"body": (0,), "foot": (1,), "all": (0, 1)}[a.layer]
     books = {int(x) for x in a.book.split(",")} if a.book else None
     cv = coverage(con)
     try:
-        hits = search(con, expr, seqs, a.rasm, layers, books, a.order, a.include_missing, a.fann)
+        hits = search(con, expr, seqs, a.rasm, layers, books, a.order, a.include_missing, a.fann, check)
     except Exception as e:
         common.die("صيغةُ البحث غيرُ مفهومة: %s" % e)
     label = {"phrase": "عبارة", "words": "كلماتٌ في صفحة", "any": "أيُّ كلمة", "near": "كلماتٌ متقاربة",
              "query": "صيغةُ متمرّس"}[mode]
-    opts = [label] + (["بلا سوابق"] if a.exact else ([] if mode in ("near", "query") else ["مع السوابق"]))
+    opts = [label] + (["بلا سوابق"] if a.exact else ([] if mode in ("near", "query") else
+                                                     (["بالجذر"] if a.root else ["مع السوابق"])))
     opts += (["بالرسم المجرّد"] if a.rasm else []) + ({"body": ["في المتن"], "foot": ["في الحاشية"]}.get(a.layer, []))
     books_n = len({h["row"]["book_id"] for h in hits})
     if a.facet:
         fc = facet(con, hits, seqs, a.rasm)
         if a.json:
-            print(json.dumps({"coverage": cv, "expr": expr, "pages": len(hits), "books": fc}, ensure_ascii=False,
-                             indent=1))
+            print(json.dumps({"coverage": cv, "expr": expr, "pages": len(hits), "books": fc,
+                              "forms": root_info()}, ensure_ascii=False, indent=1))
             return 0
         print("البحث: «%s» (%s)" % (a.query or a.words or a.any or a.near or a.phrase, "، ".join(opts)))
         print(coverage_line(cv))
@@ -357,10 +469,12 @@ def main() -> int:
                         "via_ayat": ["%s %s" % (v["sura"], ar(v["aya"])) for v in via["verses"]] if via else None})
     if a.json:
         print(json.dumps({"coverage": cv, "expr": expr, "pages": len(hits), "books": books_n, "offset": a.offset,
-                          "results": results}, ensure_ascii=False, indent=1))
+                          "results": results, "forms": root_info()}, ensure_ascii=False, indent=1))
         return 0
     print("البحث: «%s» (%s)" % (a.query or a.words or a.any or a.near or a.phrase, "، ".join(opts)))
     print(coverage_line(cv))
+    for line in root_lines():
+        print(line)
     if not hits:
         print("\nلم أجده في كتبك المقروءة.")
         return 0

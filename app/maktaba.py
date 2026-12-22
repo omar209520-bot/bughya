@@ -11,6 +11,7 @@
   maktaba.py sources                مجلّداتُ الكتب · sources add <مجلّد> · sources remove <مجلّد>
   maktaba.py forget <رقم>           يُخرج كتابًا من المخزن ولا يمسّ ملفَّه
   maktaba.py rebuild-search         يعيد بناء جدول البحث من النصوص المحفوظة
+  maktaba.py roots                  يعيد بناء جدول الجذور (للبحث بالجذر) من النصوص المحفوظة
 
 القراءة: الكتبُ التي فيها نصٌّ أوّلًا (أسرع)، ثمّ المصوَّرة بالقراءة الآليّة. وتُحفظ كلُّ صفحةٍ حين تُقرأ،
 فإن انقطعت القراءة استُؤنفت من حيث وقفت. والبحثُ يعمل على ما قُرئ منها في أثناء ذلك.
@@ -420,6 +421,26 @@ def running():
         return None
 
 
+def build_roots(con) -> None:
+    """جدولُ الجذور للبحث بالجذر: يُبنى كلُّه أوّلَ مرّة (أو إن تغيّرت بصمتُه)، ثمّ يُزاد عليه ما جدّ بعد كلّ قراءة.
+    والبحثُ العاديّ يعمل في أثناء ذلك؛ وخانةُ «بالجذر» وحدها تنتظر."""
+    try:
+        import judhur
+        whole = not judhur.ready(con)
+        if whole:
+            progress(roots="building", roots_done=0)
+
+            def step(i, n):
+                progress(roots="building", roots_done=round(100 * i / max(1, n)))
+            judhur.build(con, step)
+        else:
+            judhur.update(con)
+        progress(roots="ready")
+    except Exception as e:
+        progress(roots="error")
+        log("تعذّر بناءُ جدول الجذور: %r" % e)
+
+
 def cmd_update(args) -> int:
     r = running()
     if r and not (args.child and r[1] == args.child):
@@ -482,6 +503,8 @@ def cmd_update(args) -> int:
             lexicon.build(con)
         except Exception as e:
             log("تعذّر بناءُ القاموس: %r" % e)
+        if not STOP.exists():
+            build_roots(con)
         c = counts(con)
         progress(state="stopped" if STOP.exists() else "done", current_title=None, current_page=None,
                  current_pages=None, **c)
@@ -704,6 +727,7 @@ def main() -> int:
     fg.add_argument("id", type=int)
     sub.add_parser("rebuild-search")
     sub.add_parser("lexicon", help="يعيد بناءَ قاموس الكلمات المعروفة")
+    sub.add_parser("roots", help="يعيد بناءَ جدول الجذور للبحث بالجذر")
     args = ap.parse_args()
     if args.cmd == "update":
         return cmd_update(args)
@@ -755,6 +779,15 @@ def main() -> int:
     if args.cmd == "lexicon":
         import lexicon
         print("✓ القاموس: %s كلمة" % ar(lexicon.build(store.connect())))
+        return 0
+    if args.cmd == "roots":
+        if running():
+            common.die("القراءةُ جارية: يُبنى جدولُ الجذور بعدها تلقائيًّا.")
+        import judhur
+        con = store.connect()
+        n = judhur.build(con)
+        progress(roots="ready")
+        print("✓ جدولُ الجذور: %s" % count_word(n, "صيغةٌ واحدة", "صيغتان", "صيغ", "صيغةً"))
         return 0
     if args.cmd == "rebuild-search":
         con = store.connect()

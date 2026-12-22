@@ -9,3 +9,6 @@ winrt-Windows.Graphics.Imaging==3.2.1
 winrt-Windows.Media.Ocr==3.2.1
 winrt-Windows.Storage.Streams==3.2.1
 pywebview==6.2.1
+# البحثُ بالجذر (judhur.py): استخراجُ الجذر، بايثون خالص بلا إنترنت (GPL-3)
+tashaphyne==0.3.6
+pyarabic==0.6.15

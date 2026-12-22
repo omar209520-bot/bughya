@@ -66,12 +66,15 @@ def search_args(q: dict) -> list:
     mode = q.get("mode", "phrase")
     text = q.get("q", "").strip()
     rasm, exact = q.get("rasm") == "1", q.get("exact") == "1"
+    root = q.get("root") == "1" and not (rasm or exact)
     if mode == "group":
         terms = [t.strip() for t in text.split("\n") if t.strip()]
         parts = []
         for t in terms:
             toks = bahth.query_tokens(t)
-            if toks:
+            if root and len(toks) == 1 and not toks[0][1]:      # اللفظُ المفرد بجذره؛ والعبارةُ بسوابق أوّلها كما كانت
+                parts.append("~" + toks[0][0])
+            elif toks:
                 parts.append(bahth.build("phrase", toks, exact, rasm)[0])
         args = ["--query", " OR ".join(parts) or '""']
     elif mode == "phrase":
@@ -84,6 +87,8 @@ def search_args(q: dict) -> list:
         args.append("--exact")
     if rasm:
         args.append("--rasm")
+    if root and mode in ("phrase", "words", "any", "near"):
+        args.append("--root")
     if q.get("layer") in ("body", "foot"):
         args += ["--layer", q["layer"]]
     if q.get("fann"):
@@ -1606,6 +1611,7 @@ header .ver button{background:none;border:0;color:#e9e2c8;font:12px var(--ui);cu
 <label>في <select id="layer"><option value="all">المتن والحاشية</option><option value="body">المتن وحده</option><option value="foot">الحاشية وحدها</option></select></label>
 <label title="لا يبحث عن: والصلاة، بالصلاة، للصلاة…"><input type="checkbox" id="exact"> بلا سوابق</label>
 <label title="يجد الكلمة وإن أخطأت القراءةُ الآليّة في نقاطها"><input type="checkbox" id="rasm"> تسامحٌ مع أخطاء النقاط</label>
+<label title="يجد صيغَ الكلمة كلَّها من جذرها، الموجودةَ في كتبك"><input type="checkbox" id="root"> بالجذر (قال، يقول، مقالة)</label>
 <label>الترتيب <select id="order"><option value="rank">الأقرب صلة</option><option value="book">بالكتاب والصفحة</option></select></label>
 </div>
 <div class="help" id="mhelp"></div>
@@ -1613,7 +1619,7 @@ header .ver button{background:none;border:0;color:#e9e2c8;font:12px var(--ui);cu
 <span class="cov" id="cov"></span></div>
 <div class="tabs" id="rtabs"><button type="button" data-tab="res" class="on">النتائج</button><button type="button" data-tab="txt">النصّ</button><button type="button" data-tab="img">الصورة</button></div>
 <main class="rd nopage start" id="pv" data-tab="res">
-<aside id="rescol"><div id="rhead"><span id="rsum"></span><span class="dd" id="facetw" style="display:none"><button type="button" class="btn3" id="facetb"></button><div class="ddp" id="facet"></div></span></div><section id="results"><div class="wait">اكتب ما تبحث عنه ثمّ «ابحث».<br><span style="font-size:14px">البحثُ بالكلمة وسوابقها (و، ف، ب، ك، ل، ال) لا بالجذر؛ والنجمةُ في صيغة المتمرّس بادئة: <b>صلا*</b></span></div></section></aside>
+<aside id="rescol"><div id="rhead"><span id="rsum"></span><span class="dd" id="facetw" style="display:none"><button type="button" class="btn3" id="facetb"></button><div class="ddp" id="facet"></div></span></div><section id="results"><div class="wait">اكتب ما تبحث عنه ثمّ «ابحث».<br><span style="font-size:14px">البحثُ بالكلمة وسوابقها (و، ف، ب، ك، ل، ال)، وبجذرها إن اخترتَ «بالجذر»؛ والنجمةُ في صيغة المتمرّس بادئة: <b>صلا*</b>، وعلامةُ ~ قبل الكلمة جذرُها: <b>~قال</b></span></div></section></aside>
 <section id="pvcol"><div class="pvempty" id="pvempty">اختر نتيجةً لتقرأ صفحتها هنا، وصورتُها بجانبها.</div><div id="pvstart"></div>
 <div id="pvwrap" style="display:none">
 <div class="pvtop"><button type="button" class="btn3" id="pvback" style="display:none"><svg class="i"><use href="#i-prev"/></svg><span>رجوع</span></button><div id="pvcite"></div>
@@ -1752,11 +1758,16 @@ document.addEventListener('click',e=>{if(!e.target.closest('.ddp'))document.quer
 document.addEventListener('keydown',e=>{if(e.key=='Escape')document.querySelectorAll('.dd.on').forEach(x=>x.classList.remove('on'))});
 document.querySelectorAll('#pvmore .ddp button').forEach(b=>b.addEventListener('click',()=>$('#pvmore').classList.remove('on')));
 $('#sf').onsubmit=e=>{e.preventDefault();S.books.clear();newSearch($('#q').value,$('#mode').value)};
-['layer','exact','rasm','order','fann'].forEach(id=>$('#'+id).onchange=()=>{if(S.q)newSearch(S.q,S.mode,true)});
+['layer','exact','rasm','order','fann','root'].forEach(id=>$('#'+id).onchange=()=>{rootOpts();if(S.q)newSearch(S.q,S.mode,true)});
+// «بالجذر» لا يجتمع مع «بلا سوابق» ولا مع التسامح في النقاط: إذا اختير عُطّلتا. ويُحفظ الاختيارُ على هذا الجهاز
+function rootOpts(){const r=$('#root').checked;['exact','rasm'].forEach(id=>{const e=$('#'+id);if(r)e.checked=false;e.disabled=r;e.parentNode.style.opacity=r?.45:''});
+  try{localStorage.setItem('bughya-root',r?'1':'')}catch(e){}}
+try{$('#root').checked=localStorage.getItem('bughya-root')=='1'}catch(e){}
+rootOpts();
 function newSearch(q,mode,keepBooks){
   q=q.trim(); if(!q)return; S.q=q;S.mode=mode;S.offset=0;S.results=[]; if(!keepBooks)S.books.clear();
   $('#pv').classList.remove('start');if(mode!='group')remember(q,mode);
-  S.params={q,mode,dist:$('#dist').value,layer:$('#layer').value,exact:$('#exact').checked?1:0,rasm:$('#rasm').checked?1:0,order:$('#order').value,fann:$('#fann').value};
+  S.params={q,mode,dist:$('#dist').value,layer:$('#layer').value,exact:$('#exact').checked?1:0,rasm:$('#rasm').checked?1:0,root:$('#root').checked?1:0,order:$('#order').value,fann:$('#fann').value};
   run(true);
 }
 let GEN=0;
@@ -1770,7 +1781,7 @@ async function run(withFacet){
   if(r.error){res.innerHTML='<div class="wait err">'+esc(r.error)+'</div>';return}
   if(r.coverage)setCov(r.coverage);
   const first=S.offset==0;
-  S.total=r.pages;S.bookN=r.books;S.results=S.results.concat(r.results);
+  S.total=r.pages;S.bookN=r.books;S.results=S.results.concat(r.results);if(first)S.forms=r.forms||null;
   drawResults();
   if(first&&S.results.length){const x=S.results[0];openPage(x.book_id,x.n,true,true)}   // أوّلُ نتيجةٍ تُفتح وحدها، فلا يبقى عمودُ النصّ فارغًا
 }
@@ -1779,7 +1790,7 @@ function recent(){try{return JSON.parse(localStorage.getItem('bughya-recent')||'
 function remember(q,mode){try{const a=recent().filter(x=>!(x.q==q&&x.mode==mode));a.unshift({q,mode});localStorage.setItem('bughya-recent',JSON.stringify(a.slice(0,10)))}catch(e){}}
 async function drawStart(){
   const w=$('#pvstart'),rec=recent();let gs=[];try{gs=await api('/api/groups')}catch(e){}
-  w.innerHTML='<div class="lead">اكتب ما تبحث عنه ثمّ «ابحث». البحثُ بالكلمة وسوابقها (و، ف، ب، ك، ل، ال) لا بالجذر؛ والنجمةُ في صيغة المتمرّس بادئة: <b>صلا*</b></div>'+
+  w.innerHTML='<div class="lead">اكتب ما تبحث عنه ثمّ «ابحث». البحثُ بالكلمة وسوابقها (و، ف، ب، ك، ل، ال)، وبجذرها إن اخترتَ «بالجذر» (قال، يقول، مقالة)؛ والنجمةُ في صيغة المتمرّس بادئة: <b>صلا*</b></div>'+
     (rec.length?'<div class="sbox"><h3>آخرُ ما بحثتَ عنه</h3>'+rec.map((x,i)=>'<button type="button" class="chip" data-rq="'+i+'">'+esc(x.q)+'</button>').join('')+'</div>':'')+
     (Array.isArray(gs)&&gs.length?'<div class="sbox"><h3>مجموعاتُ ألفاظك</h3>'+gs.map((g,i)=>'<button type="button" class="chip" data-rg="'+i+'" title="'+esc(g.terms.join(' · '))+'">'+esc(g.name)+' <i>'+AR(g.terms.length)+'</i></button>').join('')+'</div>':'')+
     '<div class="sbox"><h3>مكتبتُك</h3><span id="stcov" class="muted"></span> <button type="button" class="btn2" data-go2="books">كتبي</button></div>';
@@ -1821,12 +1832,21 @@ function citeFull(x){return x.cite+' · رقم الكتاب '+AR(x.book_id)}
 function noTitle(id){return '<span class="nt">بلا عنوان — <span class="lnk" data-ren="'+id+'">اكتب عنوانه</span></span>'}
 function citeHTML(c,unclear){const m=String(c||'').match(/^(«[^»]*»)\s*(.*)$/);
   return m?(unclear?'<span class="fname">'+esc(m[1])+'</span>':esc(m[1]))+(m[2]?' <span class="nw">'+esc(m[2]).replace(/ \(/g,'</span> <span class="nw">(')+'</span>':''):esc(c)}
+// ما بُحث به في البحث بالجذر: جذرُ كلّ كلمةٍ وصيغُها
+function formsHTML(){
+  if(!S.forms||!S.forms.length)return '';
+  return '<div class="summary">'+S.forms.map(f=>f.roots.length?
+    'بُحث بجذر ('+esc(f.roots.join('، '))+'): '+esc(f.forms.slice(0,8).join('، '))+(f.forms.length>8?'…':'')+' ('+cnt(f.forms.length,'صيغةٌ','صيغتان','صيغ','صيغةً')+')'+
+      (f.forms.length>8?' <span class="lnk" title="'+esc(f.forms.join('، '))+'">الصيغ كلّها</span>':'')+(f.cut?' · عُرضت أكثرُ الصيغ ورودًا':''):
+    '«'+esc(f.word)+'» لا جذرَ لها (أداةٌ أو علمٌ أو كلمةٌ غير معروفة)، فبُحث بها وبسوابقها').join('<br>')+'</div>';
+}
 function drawResults(){
   const res=$('#results');
   $('#rsum').textContent=S.results.length?cnt(S.total,'صفحةٌ','صفحتان','صفحات','صفحةً'):'';
   if(!S.results.length){res.innerHTML='<div class="wait">لم أجده في كتبك المقروءة'+covNote()+'.<br><span style="font-size:14px">جرّب «تسامحٌ مع أخطاء النقاط»، أو صيغةً أخرى للكلمة، أو «ألفاظٌ مجاورة».</span></div>';return}
   const lim=(S.books.size?' في الكتب المختارة':'')+(S.params&&S.params.fann?' في صنف «'+esc(S.params.fann)+'»':'');
   let h=lim||covNote()?'<div class="summary">'+lim+covNote()+'</div>':'';
+  h+=formsHTML();
   S.results.forEach((x,i)=>{
     h+='<div class="rc'+(x.book_id==PV.b&&x.n==PV.n?' cur':'')+'" data-open="'+i+'" title="افتح الصفحة">'+
       x.snippets.slice(0,1).map(s=>'<p class="sn">'+snipHTML(s)+'</p>').join('')+

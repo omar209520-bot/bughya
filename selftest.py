@@ -34,6 +34,74 @@ def make_docx(path: pathlib.Path, paras, notes=None) -> None:
         z.writestr("word/footnotes.xml", '<?xml version="1.0" encoding="UTF-8"?><w:footnotes %s>%s</w:footnotes>' % (W, foot))
 
 
+ROOT_PAGES = ["قال الشافعي في الأم إن الماء طهور",
+              "يقول أهل العلم في هذه المسألة قولين، وفقال بعضهم بالجواز",
+              "وهذه مقالة أكثر الفقهاء، والقول الأول أصح",
+              "قالوا ورأوا أن القلم لا يكتب إلا بالمداد، وفيه مقل الماء",
+              "حمد الله وأثنى عليه، والحمد لله رب العالمين، ومحمد رسول الله",
+              "ذكره محمد بن الحسن في كتابه",
+              "قال وبينهما كلام طويل جدا ثم الشافعي في آخره"]
+
+
+def roots_checks(report) -> None:
+    """البحثُ بالجذر (judhur): في كتابٍ تجريبيّ يُكتب في المخزن مباشرةً، فلا يحتاج قارئَ بي دي إف."""
+    import bahth
+    import judhur
+    import store
+    con = store.connect()
+    con.execute("INSERT INTO books(path, title, state) VALUES ('roots-test', 'تجربة الجذور', 'done')")
+    bid = con.execute("SELECT id FROM books WHERE path = 'roots-test'").fetchone()[0]
+    for k, t in enumerate(ROOT_PAGES, 1):
+        store.add_page(con, bid, k, None, "text", None, "", t, "")
+    con.commit()
+    judhur.build(con)
+
+    def pages(mode, q, root=True, dist=10):
+        bahth.ROOT_INFO.clear()
+        expr, seqs = bahth.build(mode, bahth.query_tokens(q), False, False, dist, root, con)
+        check = bahth.check_root(mode, seqs, dist) if root else None
+        return {h["row"]["n"] for h in bahth.search(con, expr, seqs, False, books={bid}, check=check)}
+
+    fs = set(judhur.forms(con, "قال")[0])
+    report({"يقول", "مقاله", "قالوا", "والقول", "وفقال"} <= fs and not {"القلم", "مقل"} & fs,
+           "البحثُ بالجذر: «قال» يجد يقول ومقالة وقالوا والقول، ولا يجد القلم ولا مقل", str(sorted(fs)))
+    report(pages("words", "قال") == {1, 2, 3, 4, 7} and pages("words", "قال", False) == {1, 7},
+           "البحثُ بالجذر يجد الصفحات، والبحثُ بلا جذر لم يتغيّر", "%s / %s" % (pages("words", "قال"), pages("words", "قال", False)))
+    report(pages("phrase", "قال الشافعي") == {1}, "العبارةُ بالجذر متتاليةٌ، ولا تُعدّ الكلمتان المتباعدتان",
+           str(pages("phrase", "قال الشافعي")))
+    report(pages("near", "قال الشافعي", dist=8) == {1, 7} and pages("near", "قال الشافعي", dist=2) == {1},
+           "التقاربُ بالجذر يُحسب بعدد الكلمات بينهما", "%s / %s" % (pages("near", "قال الشافعي", dist=8),
+                                                                 pages("near", "قال الشافعي", dist=2)))
+    report(pages("words", "محمد") == {5, 6} and not judhur.roots_of(con, "محمد"),
+           "العَلَمُ لا يُوسَّع إلى جذره («محمد» لا يجلب «الحمد»)", str(pages("words", "محمد")))
+    expr, seqs = bahth.raw_query("~قال AND الشافعي", False, con)
+    report({h["row"]["n"] for h in bahth.search(con, expr, seqs, False, books={bid})} == {1, 7},
+           "صيغةُ المتمرّس: ~ قبل الكلمة جذرُها", expr[:60])
+    raw = store.page(con, bid, 2)["body"]
+    sp = bahth.find_spans(raw, [[(frozenset(judhur.forms(con, "قال")[0]), False)]], False)
+    report([raw[a:b] for a, b in sp] == ["يقول", "قولين", "وفقال"], "التظليلُ في البحث بالجذر على الصيغ نفسها",
+           str([raw[a:b] for a, b in sp]))
+    judhur.OVERRIDE, keep = pathlib.Path(TMP / "override.tsv"), judhur.OVERRIDE
+    judhur.OVERRIDE.write_text("قولين\tقلن\n", encoding="utf-8")
+    judhur._data = None
+    stale = not judhur.ready(con)
+    judhur.update(con)
+    moved = "قولين" not in judhur.forms(con, "قال")[0]
+    judhur.OVERRIDE, judhur._data = keep, None
+    report(stale and moved, "سطرٌ في جدول التصحيح يغيّر الجذر، ويُعاد بناءُ الجدول بتغيّر بصمته")
+    judhur.build(con)
+    store.add_page(con, bid, 8, None, "text", None, "", "فقالت المرأة كذا", "")
+    con.commit()
+    judhur.update(con)
+    report("فقالت" in judhur.forms(con, "قال")[0], "ما جدّ من صفحاتٍ يُضاف إلى جدول الجذور بلا إعادة بنائه")
+    store.delete_book_pages(con, bid)
+    con.commit()
+    report(not pages("words", "قال"), "حذفُ الكتاب يُخرج صفحاتِه من البحث بالجذر")
+    con.execute("DELETE FROM books WHERE id = ?", (bid,))
+    con.commit()
+    con.close()
+
+
 def main() -> int:
     results, core_ok = [], True
 
@@ -255,6 +323,13 @@ def main() -> int:
         import traceback
         traceback.print_exc()
         report(False, "خطّ القراءة والبحث والتدقيق", repr(e))
+
+    try:
+        roots_checks(report)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        report(False, "البحثُ بالجذر", repr(e))
 
     try:     # فحصٌ ثانويّ: القراءةُ الآليّة لصورة نصٍّ عربيّ
         import arabic
