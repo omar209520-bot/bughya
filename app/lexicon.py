@@ -11,6 +11,11 @@
     ٣. وورد زوجُ البديل مع إحدى الجارتين PAIR_MIN مرّةً فأكثر.
 والفهرسُ مرشّحا بلوم (ما ورد، وما تكرّر) لا قائمةُ الأزواج: مكتبةٌ من عشرات الكتب فيها ملايين الأزواج.
 قيس بالمحاكاة على نصّ القرآن وحده (tests/measure_marks.py --sim)، ولم يُقَس بعدُ على قراءةٍ آليّةٍ حقيقيّة.
+
+والحرفُ الساقطُ من القراءة أو الزائد («أحمد» تُقرأ «امد»):
+    - الكلمةُ التي لا يعرفها القاموس يُقترح لها أقربُ ما يعرفه بحرفٍ ساقطٍ أو زائدٍ أو نقطٍ مبدَّل (_near)؛
+    - والمعروفةُ الغريبةُ في موضعها يُقترح لها الحرفُ الساقطُ أو الزائد إن ورد بديلُها مع جارتيها المعروفتين (_odd، GAP_SIDES).
+قيس بالمحاكاة على كتب التراجم (tests/measure_near.py).
 """
 import collections
 import hashlib
@@ -241,7 +246,83 @@ def _odd(w: str, prev, nxt, lex: dict, px, pair_min: int = PAIR_MIN):
                 k = (before and after, lex.get(a, 0))
                 if key is None or k > key:
                     best, key = (i, d, "قبل" if before else "بعد"), k
+    if best is not None or len(w) < 3 or GAP_SIDES > 2:
+        return best
+    # حرفٌ سقط من القراءة فبقيت كلمةٌ أخرى معروفة («احمد بن» قُرئت «امد بن»)، أو زاد حرف: البدائلُ أكثرُ من بدائل النقط،
+    # فلا يُعلَّم إلّا ما ورد بديلُه مع الجارتين كلتيهما (GAP_SIDES)، وهو أكثرُ ورودًا منها في القاموس
+    # والجارةُ التي لا يعرفها القاموس (خطأُ قراءةٍ هي أيضًا) أو لا جارةَ أصلًا: يُكتفى بالأخرى
+    need = min(GAP_SIDES, sum(1 for x in (prev, nxt) if x and _known(x, lex)))
+    if need < 1:
+        return None
+    edits = [(w[:i] + d + w[i:], i, d, "ins") for i in range(len(w) + 1) for d in LETTERS]
+    if len(w) > 3:
+        edits += [(w[:i] + w[i + 1:], i, w[i], "del") for i in range(len(w))]
+    for a, i, d, op in edits:
+        if a == w or lex.get(a, 0) <= freq or not _known(a, lex):
+            continue
+        before, after = bool(prev and alt.has(prev, a)), bool(nxt and alt.has(a, nxt))
+        if before + after >= need:
+            k = (before and after, lex.get(a, 0))
+            if key is None or k > key:
+                best, key = (i, d, "قبل" if before else "بعد", op), k
     return best
+
+
+GAP_SIDES = 2               # الكلمةُ المعروفةُ يُقترح لها حرفٌ ساقطٌ أو زائد إن ورد بديلُها مع هذا العدد من جارتيها (٣: لا يُقترح)
+LETTERS = "ءابتثجحخدذرزسشصضطظعغفقكلمنهوي"     # حروفُ الكلمة بعد التطبيع (الهمزاتُ على الألف والواو والياء تُطبَّع إليها)
+NEAR_MIN = 20               # الاقتراحُ بلا شاهدٍ من الجارتين: كلمةٌ وردت في كتبك هذا العددَ فأكثر
+NEAR_LEAD = 10              # ويزيد ورودُها على ورود أقرب منافسٍ لها بهذه النسبة فأكثر
+
+
+def _freq(w: str, lex: dict) -> int:
+    """ورودُ الكلمة في القاموس بأحسن صورها (بسوابقها أو بلا «ال»)، كما يجرّبها _known."""
+    best = 0
+    for k in (0, 1, 2):
+        if k and not all(c in PREFIX for c in w[:k]):
+            break
+        stem = w[k:]
+        best = max(best, lex.get(stem, 0), lex.get("ال" + stem, 0),
+                   lex.get(stem[2:], 0) if stem.startswith("ال") and len(stem) > 3 else 0)
+    return best
+
+
+def _near(w: str, prev, nxt, lex: dict, px):
+    """كلمةٌ لا يعرفها القاموس: أقربُ كلمةٍ يعرفها بحرفٍ سقط من القراءة («امد» ← «احمد»)، أو حرفٍ زائد، أو نقطٍ مبدَّل.
+
+    يعيد (الموضع، الحرف، الجارةُ التي ورد معها البديلُ أو None، والعمل: ins أو del أو sub) أو None.
+    يُقدَّم البديلُ الذي ورد زوجُه مع إحدى الجارتين (PAIR_MIN مرّةً) في كتب المستخدم، والذي ورد مع الجارتين أولى؛ وإن تعدّد
+    فالأكثرُ ورودًا، ولا يُقترح إن قاربه منافسٌ في الحكم نفسه. وبلا شاهدٍ من الجارتين لا يُقترح إلّا بديلٌ كثيرُ الورود
+    (NEAR_MIN) يزيد على كلّ منافسٍ له أضعافًا (NEAR_LEAD). والاقتراحُ يُعرض على المستخدم ولا يُطبَّق وحده."""
+    if len(w) < 3:
+        return None
+    cands = {}
+    for i in range(len(w) + 1):                     # حرفٌ سقط
+        for d in LETTERS:
+            cands.setdefault(w[:i] + d + w[i:], (i, d, "ins"))
+    if len(w) > 3:                                  # حرفٌ زائد (لا تُقصَّر كلمةٌ ثلاثيّةٌ إلى حرفين)
+        for i in range(len(w)):
+            cands.setdefault(w[:i] + w[i + 1:], (i, w[i], "del"))
+    for i, c in enumerate(w):                       # نقطٌ مبدَّل
+        for d in _DOT.get(c, ""):
+            if d != c:
+                cands.setdefault(w[:i] + d + w[i + 1:], (i, d, "sub"))
+    alt = px[1] if px is not None else None
+    scored = []
+    for a, (i, d, op) in cands.items():
+        if a == w or not _known(a, lex):
+            continue
+        f = _freq(a, lex)
+        before = bool(alt is not None and prev and alt.has(prev, a))
+        after = bool(alt is not None and nxt and alt.has(a, nxt))
+        scored.append(((before and after) + (before or after), f, (i, d, "قبل" if before else "بعد" if after else None, op)))
+    if not scored:
+        return None
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    top, f, found = scored[0]
+    rival = next((x[1] for x in scored[1:] if x[0] == top), 0)
+    if top:                                         # شاهدٌ من الجارتين: يكفي أن يفضُل منافسَه في الحكم نفسه
+        return found if f >= 2 * rival or (rival == 0) else None
+    return found if f >= NEAR_MIN and f >= NEAR_LEAD * max(1, rival) else None
 
 
 def marks(tokens: list, pair_min: int = PAIR_MIN, alts: list = None) -> list:
@@ -249,22 +330,26 @@ def marks(tokens: list, pair_min: int = PAIR_MIN, alts: list = None) -> list:
 
     الجارةُ أقربُ كلمةٍ قبلها أو بعدها؛ وعلامةُ الترقيم المنفردة لا تقطع الجوار (كما في بناء الفهرس)، والرقمُ يقطعه.
     وبلا فهرس أزواج (قاموسٌ قديم) لا يكون إلّا 0 و1 كما كان.
-    وإن أُعطيت alts (قائمةٌ بطول tokens) كُتب فيها لكلّ كلمةٍ عُلّمت 2 بديلُها كما يعيده _odd، ولغيرها None.
+    وإن أُعطيت alts (قائمةٌ بطول tokens) كُتب فيها لكلّ كلمةٍ عُلّمت 2 بديلُها كما يعيده _odd، ولكلّ كلمةٍ عُلّمت 1
+    أقربُ كلمةٍ يعرفها القاموس كما يعيده _near (إن وُجدت)، ولغيرهما None.
     """
     lex, px = _load() or {}, _pairs()
     parts = [arabic.normalize(t).split() for t in tokens]
     out = [0 if _known("".join(_WORD.findall("".join(ps))), lex) else 1 for ps in parts]
-    if px is None:
-        return out
     full = [i for i, ps in enumerate(parts) if ps]
     for k, i in enumerate(full):
         ps = parts[i]
-        if out[i] or len(ps) != 1 or not _WORD.fullmatch(ps[0]):
+        if len(ps) != 1 or not _WORD.fullmatch(ps[0]) or (out[i] and alts is None) or (not out[i] and px is None):
             continue
         prev = parts[full[k - 1]][-1] if k else None
         nxt = parts[full[k + 1]][0] if k + 1 < len(full) else None
-        found = _odd(ps[0], prev if prev and _WORD.fullmatch(prev) else None,
-                     nxt if nxt and _WORD.fullmatch(nxt) else None, lex, px, pair_min)
+        prev = prev if prev and _WORD.fullmatch(prev) else None
+        nxt = nxt if nxt and _WORD.fullmatch(nxt) else None
+        if out[i]:              # لا يعرفها القاموس: يُقترح أقربُ ما يعرفه (حرفٌ سقط أو زاد أو نقطٌ مبدَّل)، ويبقى تعليمُها كما هو
+            if lex:
+                alts[i] = _near(ps[0], prev, nxt, lex, px)
+            continue
+        found = _odd(ps[0], prev, nxt, lex, px, pair_min)
         if found:
             out[i] = 2
             if alts is not None:
@@ -274,13 +359,25 @@ def marks(tokens: list, pair_min: int = PAIR_MIN, alts: list = None) -> list:
 
 def suggest(token: str, found) -> str:
     """البديلُ مكتوبًا في الكلمة كما قُرئت: يُبدَل الحرفُ وحده، ويبقى ما سواه (الهمزاتُ والتاءُ المربوطة والحركات والترقيم).
-    found ما يعيده _odd لكلمةٍ واحدةٍ من tokens. وإن لم تتّفق حروفُ الكلمة وتطبيعُها عُرض البديلُ مطبَّعًا."""
-    i, d, _side = found
+    found ما يعيده _odd أو _near لكلمةٍ واحدةٍ من tokens. وإن لم تتّفق حروفُ الكلمة وتطبيعُها عُرض البديلُ مطبَّعًا."""
+    i, d, _side = found[:3]
+    op = found[3] if len(found) > 3 else "sub"
     letters = [k for k, ch in enumerate(token) if _ARABIC.match(ch)]
     norm = "".join(_WORD.findall(arabic.normalize(token)))
-    if len(letters) != len(norm) or i >= len(letters):
-        return norm[:i] + d + norm[i + 1:]
+    cut = 0 if op == "ins" else 1
+    if len(letters) != len(norm) or i > len(letters) or (op != "ins" and i == len(letters)):
+        return norm[:i] + ("" if op == "del" else d) + norm[i + cut:]
+    if op == "ins":             # الحرفُ الساقطُ قبل الحرف i (أو بعد آخر حرف)
+        k = letters[i] if i < len(letters) else letters[-1] + 1
+        while i == len(letters) and k < len(token) and not _ARABIC.match(token[k]) and "ً" <= token[k] <= "ْ":
+            k += 1              # حركاتُ الحرف الأخير تبقى معه
+        return token[:k] + d + token[k:]
     k = letters[i]
+    if op == "del":             # يُحذف الحرفُ الزائد وحركاتُه
+        e = k + 1
+        while e < len(token) and "ً" <= token[e] <= "ْ":
+            e += 1
+        return token[:k] + token[e:]
     return token[:k] + d + token[k + 1:]
 
 

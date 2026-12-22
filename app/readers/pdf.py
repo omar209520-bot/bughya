@@ -9,7 +9,7 @@
 """
 import arabic
 from readers import ReaderError, make_page
-from readers import glyphmap, layout, notes
+from readers import glyphmap, layout, notes, tanqiya
 from readers.arabic_pdf import best_lines, mushaf_pieces, sample_bias
 
 try:
@@ -24,6 +24,7 @@ TOOL_MARKERS = ("microsoft word", "acdsee", "proprint", "acrobat", "scanner", "u
                 ".pdf", ".doc", ".tif", "adobe", "pdf-xchange", "abbyy", "nitro")
 OCR_LONG_SIDE = 3000       # طولُ الصورة المقروءة آليًّا بالنقاط الضوئيّة (سَبْر الوارث قاس ١٨٠٠ فرفعها لدقّة الطباعة القديمة)
 TEXT_LAYER_MIN = 0.88     # دون هذا التوافقِ مع القراءة الآليّة يُعدّ نصُّ الملفّ معيبًا
+FOOT_ZOOM_MAX = 8.0        # أقصى تكبيرٍ للحاشية المقروءة وحدها (المتنُ أقصاه ٦)
 MUSHAF_ZOOM = 6.0          # تكبيرُ موضع خطّ المصحف للقراءة الآليّة (قيس على الصفحة 03: ٤ و٨ أسوأ)
 HIDDEN_COVER = 0.8         # صورةٌ تغطّي هذا القدرَ من الصفحة فأكثر: صفحةٌ مصوَّرة (hidden_scan)
 MIN_LETTERS = 25           # أقلُّ من هذا في نصّ الملفّ: الصفحةُ مصوَّرة
@@ -280,43 +281,32 @@ class PdfBook:
     def _ocr_one(self, page, n: int, clip=None) -> dict:
         R = page.rect
         C = clip or R
-        W = C.width or 1
         side = min(OCR_LONG_SIDE, getattr(self.ocr, "max_side", None) or OCR_LONG_SIDE)
         # الدقّةُ دقّةُ الصورة كلّها وإن قُرئ نصفُها: قيس التكبيرُ على عشر صفحاتٍ فلم يُحسّن، وغيّر مواضعَ الخطأ
         z = max(1.0, min(6.0, side / max(R.width or 1, R.height or 1)))
         try:
             pix = page.get_pixmap(matrix=fitz.Matrix(z, z), colorspace=fitz.csGRAY, alpha=False, clip=clip)
-            got = self.ocr.recognize(pix.tobytes("png"))
+            got = self.ocr.recognize(_prepared_png(pix))
         except Exception as e:
             return make_page(n, method="ocr", weak=True, head="تعذّرت القراءةُ الآليّة: %s" % e)
-        if clip is not None:          # مواضعُ ما قُرئ في نصف الصورة ← مواضعُه في الصورة كلّها
-            ox, sx = (C.x0 - R.x0) / (R.width or 1), W / (R.width or 1)
-            for g in got:
-                g["x"], g["w"] = ox + g["x"] * sx, g["w"] * sx
-                for w in g.get("words") or []:
-                    w["x"], w["w"] = ox + w["x"] * sx, w["w"] * sx
-        lines = [{"t": arabic.clean_raw(g["text"]), "x": g["x"], "y": g["y"], "w": g["w"], "h": g["h"],
-                  "size": g["h"], "conf": g.get("conf"), "words": g.get("words")} for g in got if g.get("text", "").strip()]
+        lines = self._ocr_lines(got, R, C)
         if not lines:
             return make_page(n, method="ocr", conf=0.0, weak=False)
-        if self.kind == "pdf":
-            notes.merge(lines, notes.markers(page))      # أرقامُ الحواشي من نصّ الملفّ، لا من القراءة
+        marks = notes.markers(page) if self.kind == "pdf" else []
+        if marks:
+            notes.merge(lines, marks)      # أرقامُ الحواشي من نصّ الملفّ، لا من القراءة
             lines = [l for l in lines if l["t"].strip()]
         raw = "\n".join(l["t"] for l in lines)
-        if arabic.looks_reversed(arabic.normalize(raw)):
-            for l in lines:
-                l["t"] = arabic.unreverse_line(l["t"])
-                l.pop("words", None)       # تغيّر النصّ عن الكلمات المقروءة: لا مواضعَ للكلمات
-        elif getattr(self.ocr, "word_order_check", False) and looks_word_reversed(arabic.normalize(raw)):
-            for l in lines:
-                l["t"] = " ".join(reversed(l["t"].split()))
-                if l.get("words"):
-                    l["words"] = list(reversed(l["words"]))
+        order = "letters" if arabic.looks_reversed(arabic.normalize(raw)) else (
+            "words" if getattr(self.ocr, "word_order_check", False) and looks_word_reversed(arabic.normalize(raw)) else None)
+        _reorder(lines, order)
         try:
             rules = layout.find_rules(pix.samples, pix.width, pix.height, pix.stride)
         except Exception:
             rules = []
         rec = layout.split_page(lines, ocr=True, rules=rules)
+        if rec["foot"].strip() and tanqiya.enabled("foot"):
+            rec = self._foot_again(page, R, C, z, side, lines, rules, marks, order, rec) or rec
         confs = [l["conf"] for l in lines if l.get("conf") is not None]
         conf = round(sum(confs) / len(confs), 3) if confs else None
         q = arabic.quality(rec["body"] + "\n" + rec["foot"])
@@ -324,6 +314,63 @@ class PdfBook:
         weak = (conf is not None and conf < 0.25) or arabic.is_garbage(q)
         return make_page(n, rec["body"], rec["foot"], rec["head"], rec["printed"], "ocr", conf, rec["boxes"], weak,
                          catch=rec.get("catch"))
+
+    @staticmethod
+    def _ocr_lines(got: list, R, C) -> list:
+        """أسطرُ القراءة الآليّة لموضعٍ C من الصفحة R ← أسطرٌ بمواضعَ نسبيّةٍ من الصفحة كلّها."""
+        ox, oy = (C.x0 - R.x0) / (R.width or 1), (C.y0 - R.y0) / (R.height or 1)
+        sx, sy = C.width / (R.width or 1), C.height / (R.height or 1)
+        if (ox, oy, sx, sy) != (0, 0, 1, 1):
+            for g in got:
+                g["x"], g["w"], g["y"], g["h"] = ox + g["x"] * sx, g["w"] * sx, oy + g["y"] * sy, g["h"] * sy
+                for w in g.get("words") or []:
+                    w["x"], w["w"], w["y"], w["h"] = ox + w["x"] * sx, w["w"] * sx, oy + w["y"] * sy, w["h"] * sy
+        return [{"t": arabic.clean_raw(g["text"]), "x": g["x"], "y": g["y"], "w": g["w"], "h": g["h"],
+                 "size": g["h"], "conf": g.get("conf"), "words": g.get("words")} for g in got if g.get("text", "").strip()]
+
+    def _foot_again(self, page, R, C, z, side, lines, rules, marks, order, rec):
+        """الحاشيةُ تُقرأ ثانيةً وحدها مكبَّرة: خطُّها أصغرُ من المتن، فيصغر في الصورة عمّا يحسن المحرّكُ قراءتَه.
+        تُقصّ من أعلى أوّل سطرٍ منها إلى أسفل آخره بعرض الصفحة، وتُكبَّر حتّى يبلغ طولُها حدَّ الصورة (وضعفُ التكبير أقصاه).
+        وتُستبدل أسطرُها بما قُرئ، ثمّ تُقسم الصفحةُ من جديد. وإن قلّ ما قُرئ عمّا كان، أو تغيّر المتن، بقيت القراءةُ الأولى."""
+        fb = [b for b in rec["boxes"] if b["l"] == "f"]
+        if not fb:
+            return None
+        hs = sorted(b["h"] for b in fb)
+        pad = hs[len(hs) // 2] * 0.4
+        y0, y1 = max(0.0, min(b["y"] for b in fb) - pad), min(1.0, max(b["y"] + b["h"] for b in fb) + pad)
+        # بين أعلى الحاشية وآخر سطرٍ من المتن: لا يُقصّ من المتن شيء
+        above = [l["y"] + l["h"] for l in lines if l["y"] + l["h"] / 2 < min(b["y"] for b in fb)]
+        if above:
+            y0 = max(y0, max(above) + 0.002)
+        F = fitz.Rect(C.x0, R.y0 + R.height * y0, C.x1, R.y0 + R.height * y1) & C
+        if F.is_empty or F.height < 4:
+            return None
+        # تُكبَّر بقدر ما صغر خطُّها عن المتن (نسبةُ ارتفاع أسطرهما)، فتُقرأ حروفُها بالحجم الذي تُقرأ به حروفُ المتن
+        bh = sorted(b["h"] for b in rec["boxes"] if b["l"] == "b")
+        if not bh:
+            return None
+        ratio = bh[len(bh) // 2] / (hs[len(hs) // 2] or 1)
+        z2 = min(FOOT_ZOOM_MAX, z * min(2.0, ratio), side / max(F.width, F.height))
+        if z2 < z * 1.15:           # خطُّ الحاشية كخطّ المتن، أو لا تكبيرَ يُذكر: تبقى القراءةُ الأولى
+            return None
+        try:
+            fpix = page.get_pixmap(matrix=fitz.Matrix(z2, z2), colorspace=fitz.csGRAY, alpha=False, clip=F)
+            got = self.ocr.recognize(_prepared_png(fpix))
+        except Exception:
+            return None
+        new = self._ocr_lines(got, R, F)
+        if not new:
+            return None
+        if marks:
+            notes.merge(new, [m for m in marks if y0 <= (m["y0"] + m["y1"]) / 2 <= y1])
+            new = [l for l in new if l["t"].strip()]
+        _reorder(new, order)
+        keep = [l for l in lines if not (y0 <= l["y"] + l["h"] / 2 <= y1)]
+        rec2 = layout.split_page(keep + new, ocr=True, rules=rules)
+        letters = lambda t: sum(1 for ch in t if "ء" <= ch <= "ي")
+        if rec2["body"] != rec["body"] or letters(rec2["foot"]) < 0.8 * letters(rec["foot"]):
+            return None
+        return rec2
 
     def render(self, n: int, zoom: float = 2.0):
         """صورةُ الصفحة (لأداة الصور)."""
@@ -334,6 +381,29 @@ class PdfBook:
 # لفظُ الجلالة في ملفّات وورد: يُرسم بحرفٍ مركّب يُحفظ في نصّ الملفّ «للا» بلا هاء، فيُقرأ «اللَ».
 # و«الل» ليست كلمةً عربيّة، فلا تأتي إلّا من هذا: تُردّ الهاء (وما قبلها من حرف عطفٍ أو جرّ أو قسَمٍ يبقى)
 _ALLAH = __import__("re").compile(r"(?<![ء-ي])([وفبت]{0,2}الل)([ً-ْ]*)(?![ء-يً-ْ])")
+
+
+def _reorder(lines: list, order) -> None:
+    """أسطرُ قراءةٍ معكوسة: «letters» حروفُها مقلوبة، و«words» كلماتُها في ترتيبٍ معكوس."""
+    for l in lines:
+        if order == "letters":
+            l["t"] = arabic.unreverse_line(l["t"])
+            l.pop("words", None)       # تغيّر النصّ عن الكلمات المقروءة: لا مواضعَ للكلمات
+        elif order == "words":
+            l["t"] = " ".join(reversed(l["t"].split()))
+            if l.get("words"):
+                l["words"] = list(reversed(l["words"]))
+
+
+def _prepared_png(pix) -> bytes:
+    """صورةُ القراءة الآليّة بعد تنقيتها (tanqiya: أبيضُ وأسود، وحذفُ الحركات الصغيرة). وإن تعذّرت التنقيةُ قُرئت كما هي."""
+    if not (tanqiya.enabled("bin") or tanqiya.enabled("marks")):
+        return pix.tobytes("png")
+    try:
+        img, _info = tanqiya.prepare(pix.samples, pix.width, pix.height, pix.stride)
+        return fitz.Pixmap(fitz.csGRAY, pix.width, pix.height, img, 0).tobytes("png")
+    except Exception:
+        return pix.tobytes("png")
 
 
 def hidden_scan(page, fitz) -> bool:

@@ -135,6 +135,45 @@ def main() -> int:
                and lexicon.suggest("فالَ:", (0, "ق", "بعد")) == "قالَ:",
                "اقتراحُ القاموس للكلمة الغريبة يصل إلى الصفحة بحروف الكلمة كما قُرئت", str(row))
 
+        # الحرفُ الساقطُ من القراءة أو الزائد: «امد» معروفةٌ لكنّها قبل «بن» غريبة، و«احمد بن» متكرّرة؛
+        # و«اسماعل» لا يعرفها القاموس، وأقربُ ما يعرفه بحرفٍ ساقطٍ «اسماعيل» الكثيرةُ الورود
+        seen, twice = lexicon._Bloom(16), lexicon._Bloom(16)
+        for b_ in (seen, twice):
+            b_.add("احمد", "بن")
+        lx = {"امد": 4, "احمد": 300, "بن": 900, "اسماعيل": 40, "سماعيل": 1}
+        gap = lexicon._odd("امد", None, "بن", lx, (seen, twice))
+        near = lexicon._near("اسماعل", None, None, lx, None)
+        extra = lexicon._near("احممد", None, None, lx, None)
+        none_ = lexicon._near("اسماعل", None, None, dict(lx, اسماعال=30), None)     # منافسٌ قريب: لا اقتراح
+        report(gap == (1, "ح", "بعد", "ins") and lexicon.suggest("أمد", gap) == "أحمد"
+               and near and lexicon.suggest("إسماعلُ", near) == "إسماعيلُ"
+               and extra and lexicon.suggest("أحممَد", extra) == "أحمَد" and none_ is None
+               and lexicon._odd("امد", None, "قال", lx, (seen, twice)) is None,
+               "اقتراحُ القاموس للحرف الساقط والزائد", "%s %s %s %s" % (gap, near, extra, none_))
+
+        # تنقيةُ الصورة قبل القراءة الآليّة: تُحذف الفتحةُ المائلة فوق السطر، وتبقى النقطةُ والحرفُ المائلُ على السطر
+        from readers import tanqiya
+        W_, H_ = 400, 440
+        img = bytearray(b"\xd8" * (W_ * H_))          # ورقٌ مصفرّ
+
+        def ink(x0, y0, x1, y1, f=lambda x, y: True):
+            for yy in range(y0, y1):
+                for xx in range(x0, x1):
+                    if f(xx, yy):
+                        img[yy * W_ + xx] = 40
+        for base in (90, 190, 290, 390):              # أسطرٌ من «الكلام»: خطٌّ أفقيٌّ غليظٌ وحروفٌ قائمة
+            ink(20, base - 3, 380, base + 3)
+            for xx in range(30, 370, 40):
+                ink(xx, base - 40, xx + 6, base)
+        ink(100, 58, 105, 63)                         # نقطة
+        ink(200, 50, 216, 62, lambda x, y: abs((x - 200) + (y - 62) * 1.33) < 4)    # فتحةٌ مائلة
+        ink(260, 180, 272, 205, lambda x, y: abs((x - 260) + (y - 205) * 0.48) < 4)  # «راء» تقطع السطر
+        out, info = tanqiya.prepare(bytes(img), W_, H_)
+        at = lambda x, y: out[y * W_ + x]
+        report(at(102, 60) < 128 and at(208, 56) == 255 and at(266, 192) < 128 and at(300, 10) > 128
+               and info.get("marks", {}).get("مائلة") == 1,
+               "تنقيةُ الصورة: تُحذف الفتحة، وتبقى النقطةُ والحرفُ على السطر", str(info))
+
         # تصحيحُ المستخدم يُحفظ منفصلًا (tashih)، ولا يمسّ نصَّ الكتاب، وتقابل به البوّابةُ النقلَ في المسودة
         import musawwada
         import tashih

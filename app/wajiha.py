@@ -160,14 +160,16 @@ def _align(text: str, ws: list, doubt: bool) -> list:
         for t in l:
             w = {"t": t, "b": boxes[k], "d": bool(mk[k]), "c": mk[k] == 2}
             if alts[k]:
-                # اقتراحُ القاموس، والجارةُ التي ورد معها البديلُ في كتب المستخدم (لا عددَ: الفهرسُ لا يحفظه)
+                # اقتراحُ القاموس، والجارةُ التي ورد معها البديلُ في كتب المستخدم (لا عددَ: الفهرسُ لا يحفظه).
+                # والكلمةُ التي لا يعرفها القاموس قد يُقترح لها بديلٌ بلا جارة: كثيرُ الورود في كتبه وحده
                 side = alts[k][2]
-                j = k - 1 if side == "قبل" else k + 1
-                while 0 <= j < len(flat) and not has(flat[j]):
-                    j += -1 if side == "قبل" else 1
                 w["a"] = lexicon.suggest(t, alts[k])
-                if 0 <= j < len(flat):
-                    w["with"], w["side"] = flat[j], side
+                if side:
+                    j = k - 1 if side == "قبل" else k + 1
+                    while 0 <= j < len(flat) and not has(flat[j]):
+                        j += -1 if side == "قبل" else 1
+                    if 0 <= j < len(flat):
+                        w["with"], w["side"] = flat[j], side
             row.append(w)
             k += 1
         out.append(row)

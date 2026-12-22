@@ -1,0 +1,347 @@
+{
+ "date": "2026-12-22 09:35",
+ "engine": "tesseract (للقياس)",
+ "variants": {
+  "0": {
+   "pages": [
+    {
+     "id": "01",
+     "category": "modern_print",
+     "cer": 0.0875,
+     "wer": 0.2101
+    },
+    {
+     "id": "02",
+     "category": "modern_print",
+     "cer": 0.338,
+     "wer": 0.5338
+    },
+    {
+     "id": "03",
+     "category": "modern_print",
+     "cer": 0.3482,
+     "wer": 0.6
+    },
+    {
+     "id": "04",
+     "category": "modern_print",
+     "cer": 0.3582,
+     "wer": 0.6403
+    },
+    {
+     "id": "05",
+     "category": "modern_print",
+     "cer": 0.0434,
+     "wer": 0.1107
+    },
+    {
+     "id": "06",
+     "category": "modern_print",
+     "cer": 0.3241,
+     "wer": 0.505
+    },
+    {
+     "id": "07",
+     "category": "modern_print",
+     "cer": 0.492,
+     "wer": 0.878
+    },
+    {
+     "id": "08",
+     "category": "modern_print",
+     "cer": 0.5381,
+     "wer": 1.0943
+    },
+    {
+     "id": "09",
+     "category": "modern_print",
+     "cer": 0.1369,
+     "wer": 0.2393
+    },
+    {
+     "id": "10",
+     "category": "modern_print",
+     "cer": 0.4208,
+     "wer": 0.6178
+    },
+    {
+     "id": "11",
+     "category": "modern_print",
+     "cer": 0.4412,
+     "wer": 0.8247
+    },
+    {
+     "id": "12",
+     "category": "modern_print",
+     "cer": 0.3035,
+     "wer": 0.6278
+    }
+   ],
+   "cer": 0.3216,
+   "wer": 0.5772,
+   "seconds": 19.0,
+   "categories": {
+    "modern_print": {
+     "wer": 0.5772,
+     "pages": 12
+    }
+   }
+  },
+  "marks": {
+   "pages": [
+    {
+     "id": "01",
+     "category": "modern_print",
+     "cer": 0.0875,
+     "wer": 0.2101
+    },
+    {
+     "id": "02",
+     "category": "modern_print",
+     "cer": 0.369,
+     "wer": 0.5241
+    },
+    {
+     "id": "03",
+     "category": "modern_print",
+     "cer": 0.3397,
+     "wer": 0.6947
+    },
+    {
+     "id": "04",
+     "category": "modern_print",
+     "cer": 0.5464,
+     "wer": 1.0198
+    },
+    {
+     "id": "05",
+     "category": "modern_print",
+     "cer": 0.0434,
+     "wer": 0.1107
+    },
+    {
+     "id": "06",
+     "category": "modern_print",
+     "cer": 0.221,
+     "wer": 0.4186
+    },
+    {
+     "id": "07",
+     "category": "modern_print",
+     "cer": 0.3133,
+     "wer": 0.5993
+    },
+    {
+     "id": "08",
+     "category": "modern_print",
+     "cer": 0.2791,
+     "wer": 0.5522
+    },
+    {
+     "id": "09",
+     "category": "modern_print",
+     "cer": 0.1369,
+     "wer": 0.2393
+    },
+    {
+     "id": "10",
+     "category": "modern_print",
+     "cer": 0.3997,
+     "wer": 0.5796
+    },
+    {
+     "id": "11",
+     "category": "modern_print",
+     "cer": 0.3753,
+     "wer": 0.6851
+    },
+    {
+     "id": "12",
+     "category": "modern_print",
+     "cer": 0.3542,
+     "wer": 0.7443
+    }
+   ],
+   "cer": 0.2922,
+   "wer": 0.536,
+   "seconds": 21.5,
+   "categories": {
+    "modern_print": {
+     "wer": 0.536,
+     "pages": 12
+    }
+   }
+  },
+  "bin,marks": {
+   "pages": [
+    {
+     "id": "01",
+     "category": "modern_print",
+     "cer": 0.1341,
+     "wer": 0.2826
+    },
+    {
+     "id": "02",
+     "category": "modern_print",
+     "cer": 0.3684,
+     "wer": 0.537
+    },
+    {
+     "id": "03",
+     "category": "modern_print",
+     "cer": 0.3539,
+     "wer": 0.7158
+    },
+    {
+     "id": "04",
+     "category": "modern_print",
+     "cer": 0.6124,
+     "wer": 1.1353
+    },
+    {
+     "id": "05",
+     "category": "modern_print",
+     "cer": 0.0427,
+     "wer": 0.1208
+    },
+    {
+     "id": "06",
+     "category": "modern_print",
+     "cer": 0.2536,
+     "wer": 0.4518
+    },
+    {
+     "id": "07",
+     "category": "modern_print",
+     "cer": 0.2931,
+     "wer": 0.6063
+    },
+    {
+     "id": "08",
+     "category": "modern_print",
+     "cer": 0.401,
+     "wer": 0.7306
+    },
+    {
+     "id": "09",
+     "category": "modern_print",
+     "cer": 0.2522,
+     "wer": 0.3857
+    },
+    {
+     "id": "10",
+     "category": "modern_print",
+     "cer": 0.4477,
+     "wer": 0.6592
+    },
+    {
+     "id": "11",
+     "category": "modern_print",
+     "cer": 0.349,
+     "wer": 0.6656
+    },
+    {
+     "id": "12",
+     "category": "modern_print",
+     "cer": 0.3054,
+     "wer": 0.6699
+    }
+   ],
+   "cer": 0.3201,
+   "wer": 0.5836,
+   "seconds": 23.2,
+   "categories": {
+    "modern_print": {
+     "wer": 0.5836,
+     "pages": 12
+    }
+   }
+  },
+  "marks,foot": {
+   "pages": [
+    {
+     "id": "01",
+     "category": "modern_print",
+     "cer": 0.0803,
+     "wer": 0.2355
+    },
+    {
+     "id": "02",
+     "category": "modern_print",
+     "cer": 0.369,
+     "wer": 0.5241
+    },
+    {
+     "id": "03",
+     "category": "modern_print",
+     "cer": 0.356,
+     "wer": 0.7193
+    },
+    {
+     "id": "04",
+     "category": "modern_print",
+     "cer": 0.5464,
+     "wer": 1.0198
+    },
+    {
+     "id": "05",
+     "category": "modern_print",
+     "cer": 0.0414,
+     "wer": 0.1141
+    },
+    {
+     "id": "06",
+     "category": "modern_print",
+     "cer": 0.221,
+     "wer": 0.4186
+    },
+    {
+     "id": "07",
+     "category": "modern_print",
+     "cer": 0.3189,
+     "wer": 0.6307
+    },
+    {
+     "id": "08",
+     "category": "modern_print",
+     "cer": 0.2832,
+     "wer": 0.5522
+    },
+    {
+     "id": "09",
+     "category": "modern_print",
+     "cer": 0.1548,
+     "wer": 0.2607
+    },
+    {
+     "id": "10",
+     "category": "modern_print",
+     "cer": 0.3997,
+     "wer": 0.5796
+    },
+    {
+     "id": "11",
+     "category": "modern_print",
+     "cer": 0.3847,
+     "wer": 0.6948
+    },
+    {
+     "id": "12",
+     "category": "modern_print",
+     "cer": 0.3574,
+     "wer": 0.7443
+    }
+   ],
+   "cer": 0.2961,
+   "wer": 0.5453,
+   "seconds": 26.5,
+   "categories": {
+    "modern_print": {
+     "wer": 0.5453,
+     "pages": 12
+    }
+   }
+  }
+ },
+ "sim": true
+}
