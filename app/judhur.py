@@ -22,7 +22,7 @@ import unicodedata
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import arabic  # noqa: E402
 
-VERSION = "1"                     # يُرفع مع كلّ تغييرٍ في الاستخراج، فيُعاد بناءُ جدول الجذور
+VERSION = "2"                     # يُرفع مع كلّ تغييرٍ في الاستخراج، فيُعاد بناءُ جدول الجذور
 DATA = pathlib.Path(__file__).resolve().parent / "data"
 OVERRIDE = DATA / "roots_override.tsv"
 NO_ROOT = DATA / "no_root.tsv"
@@ -71,6 +71,10 @@ def strip(word: str) -> str:
     return w
 
 
+# أجوفُ بالياء جذرُه في المعاجم بالواو، فيُجمع معه في البحث: قام وأقام والقيامة مع يقوم والقوم
+_ALIAS = {"قيم": "قوم", "قيل": "قول", "خيف": "خوف", "ميت": "موت"}
+
+
 def _root_form(r: str) -> str:
     """صورةُ الجذر الموحّدة: الهمزةُ «ء» في كلّ موضع، والألفُ المقصورة ياء."""
     r = r.translate(_HAMZA)
@@ -78,6 +82,7 @@ def _root_form(r: str) -> str:
         r = "ء" + r[2:]
     if r.startswith("ا"):                            # لا يبدأ جذرٌ بألف: ISRI يردّ الهمزةَ الأولى ألفًا (امن ← ءمن)
         r = "ء" + r[1:]
+    r = _ALIAS.get(r, r)
     if len(r) == 3 and r[2] in "وي":                 # الناقص: لامُه واوٌ أو ياءٌ يُخطئ فيها الاستخراجُ كثيرًا (صلو/صلي)،
         r = r[:2] + "ى"                              # فتُجمعان في «ى»، وتُعرض «و/ي»
     return r
@@ -117,6 +122,10 @@ _PATTERNS = [
     (re.compile("^[ام]ست(.)(.)$"), lambda g: [g[0] + g[1] + g[1]]),                       # استفعل المضعّف: استدلّ، مستحبّ
     (re.compile("^[ام]ست(.)(.)(.)$"), lambda g: [g[0] + g[1] + g[2]]),                    # استغفر، مستغفر
     (re.compile("^ا(.)ت(.)ا(.)$"), lambda g: [g[0] + g[1] + g[2]]),                       # افتعال
+    (re.compile("^[اينت](.)ت(.)(.)$"), lambda g: [g[0] + g[1] + g[2]]),                   # افتعل: اشترى، يجتمع، ينتظر
+    (re.compile("^(.)(.)و(.)$"), lambda g: [g[0] + g[1] + g[2]]),                         # فعول: وجوب، ديون، قبول
+    (re.compile("^أ(.)(.)(.)$"), lambda g: [g[0] + g[1] + g[2]]),                         # أفعل: أوصى، أكرم، أعلم
+    (re.compile("^أ(.)(.)[ةه]$"), lambda g: [g[0] + g[1] + g[1]]),                        # أفعلة المضعّف: أدلّة، أئمّة
 ]
 _PRE = ("وبال", "وال", "فال", "بال", "كال", "لل", "ال", "وف", "وب", "فب", "ول", "فل", "وك", "و", "ف", "ب", "ل")
 _SUF = ("ات", "ين", "ون", "وا", "ان", "ه", "ها", "هم", "ة")
@@ -172,6 +181,15 @@ _PREFIX_LETTER = {"ال", "وال", "فال", "بال", "كال", "لل", "ي", 
                   "وس", "فس", "فلي", "ولي", "وف", "وك"}
 
 
+def _without_pronoun(w: str):
+    """الكلمةُ بلا ضميرٍ متّصلٍ في آخرها إن طالت بعده (يوافقه ← يوافق، موافقتهم ← موافقت)؛ وإلّا None."""
+    core = re.sub("^[وفبك]?ال", "", w)
+    for sfx in ("هما", "هم", "هن", "ها", "ه", "كم", "نا"):
+        if core.endswith(sfx) and len(core) - len(sfx) >= 4:
+            return w[:-len(sfx)]
+    return None
+
+
 def _subseq(a: str, b: str) -> bool:
     it = iter(b)
     return all(c in it for c in a)
@@ -189,6 +207,10 @@ def _guessed(w: str, r: str) -> bool:
     i = w.find(r[0])
     if i >= 0 and w[:i + 1] in _PREFIX_LETTER and _subseq(r[1:].replace("ى", ""), w[i + 1:]):
         return True
+    if r[-1] == "ه" and _without_pronoun(w):          # يوافقه ← فقه: الهاءُ ضمير
+        return True
+    if r[-1] == "ت" and w.endswith("ات") and len(re.sub("^[وفبك]?ال", "", w)) >= 4:
+        return True                                   # الصفات ← صفت: التاءُ للجمع
     return r[-1] in "ويى" and w.endswith(("وا", "ون", "وه", "ين"))
 
 
@@ -202,11 +224,19 @@ def candidates(word: str) -> list:
         return []
     out = collections.OrderedDict()
 
-    def add(r: str, weight: float, direct: bool) -> None:
+    letters = w.translate(_HAMZA)
+
+    def add(r: str, weight: float, direct: bool, sib: bool = True) -> None:
         r = _root_form(r)
-        if 3 <= len(r) <= 4 and all("ء" <= c <= "ي" or c == "ى" for c in r):
-            old = out.get(r)
-            out[r] = (max(old[0], weight) if old else weight, (old[1] if old else False) or direct)
+        if not (3 <= len(r) <= 4 and all("ء" <= c <= "ي" or c == "ى" for c in r)):
+            return
+        if sib and len(r) == 3 and r[1] in "وي" and r[1] not in letters[1:]:
+            # أجوفُ لم تظهر عينُه في الكلمة (باع، البائع): الواوُ والياءُ سواء، ولا يُحسب أيٌّ منهما في التكرار،
+            # فيرجّح بينهما ما ظهرت عينُه في سائر الكلمات (يبيع، البيع)
+            direct = False
+            add(r[0] + ("ي" if r[1] == "و" else "و") + r[2], weight, False, False)
+        old = out.get(r)
+        out[r] = (max(old[0], weight) if old else weight, (old[1] if old else False) or direct)
 
     st.light_stem(w)                                  # يُعاد ضبطُ حال الكائن قبل كلّ كلمة (يحتفظ بحاله بين الكلمات)
     main = st.get_root()
@@ -214,9 +244,6 @@ def candidates(word: str) -> list:
         r = _root_form(main)
         if _guessed(w, r):
             add(main, 0.6, False)
-        elif len(r) == 3 and r[1] in "وي" and r[1] not in w:   # أجوفُ لم تظهر عينُه: باع ← بوع أو بيع، فيرجّح التكرار
-            add(r, 0.8, False)
-            add(r[0] + ("ي" if r[1] == "و" else "و") + r[2], 0.8, False)
         else:
             add(main, 1.0, True)
     for a in st.get_affix_list():
@@ -249,6 +276,15 @@ def candidates(word: str) -> list:
         if b != w and len(b) == 3 and b[1] in "اوي":   # فقال ← قال ← قول وقيل
             for x in _weak(b):
                 add(x, 0.5, False)
+    for b in _bare(w) | {w}:
+        if len(b) == 3 and b[2] in "ةه" and b[1] not in "اوي":   # المثالُ المحذوفُ الفاء: هبة ← وهب، دية ← ودى
+            add("و" + b[:2], 0.6, False)
+        if len(b) == 3 and b[2] in "ةه" and b[1] in "يو":        # الناقص: نية ← نوى
+            add(b[0] + "وى", 0.6, False)
+    sub = _without_pronoun(w)
+    if sub:                                           # يوافقه ← يوافق: الهاءُ ضميرٌ لا من الجذر
+        for r, wt, d in candidates(sub):
+            add(r, wt * 0.95, d)
     if len(w) == 3 and not any(c in "اويىءأإآؤئة" for c in w) and _valid(w):
         add(w, 1.2, True)                             # كلمةٌ ثلاثيّةٌ مجرّدة هي جذرُ نفسها غالبًا: قلم، مقل، فقه
     m = re.match("^[وف]?[يتنا](..)$", w)

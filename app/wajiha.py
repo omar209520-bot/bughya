@@ -87,8 +87,11 @@ def search_args(q: dict) -> list:
         args.append("--exact")
     if rasm:
         args.append("--rasm")
-    if root and mode in ("phrase", "words", "any", "near"):
-        args.append("--root")
+    if root and mode in ("phrase", "words", "any", "near", "query", "group"):
+        if mode not in ("query", "group"):
+            args.append("--root")
+        if q.get("drop"):
+            args += ["--drop", q["drop"]]
     if q.get("layer") in ("body", "foot"):
         args += ["--layer", q["layer"]]
     if q.get("fann"):
@@ -1764,10 +1767,11 @@ function rootOpts(){const r=$('#root').checked;['exact','rasm'].forEach(id=>{con
   try{localStorage.setItem('bughya-root',r?'1':'')}catch(e){}}
 try{$('#root').checked=localStorage.getItem('bughya-root')=='1'}catch(e){}
 rootOpts();
-function newSearch(q,mode,keepBooks){
+function newSearch(q,mode,keepBooks,keepDrop){
   q=q.trim(); if(!q)return; S.q=q;S.mode=mode;S.offset=0;S.results=[]; if(!keepBooks)S.books.clear();
   $('#pv').classList.remove('start');if(mode!='group')remember(q,mode);
-  S.params={q,mode,dist:$('#dist').value,layer:$('#layer').value,exact:$('#exact').checked?1:0,rasm:$('#rasm').checked?1:0,root:$('#root').checked?1:0,order:$('#order').value,fann:$('#fann').value};
+  if(!keepDrop)S.drop=new Set();
+  S.params={q,mode,dist:$('#dist').value,layer:$('#layer').value,exact:$('#exact').checked?1:0,rasm:$('#rasm').checked?1:0,root:$('#root').checked?1:0,order:$('#order').value,fann:$('#fann').value,drop:[...(S.drop||[])].join(',')};
   run(true);
 }
 let GEN=0;
@@ -1832,18 +1836,32 @@ function citeFull(x){return x.cite+' · رقم الكتاب '+AR(x.book_id)}
 function noTitle(id){return '<span class="nt">بلا عنوان — <span class="lnk" data-ren="'+id+'">اكتب عنوانه</span></span>'}
 function citeHTML(c,unclear){const m=String(c||'').match(/^(«[^»]*»)\s*(.*)$/);
   return m?(unclear?'<span class="fname">'+esc(m[1])+'</span>':esc(m[1]))+(m[2]?' <span class="nw">'+esc(m[2]).replace(/ \(/g,'</span> <span class="nw">(')+'</span>':''):esc(c)}
-// ما بُحث به في البحث بالجذر: جذرُ كلّ كلمةٍ وصيغُها
+// ما بُحث به في البحث بالجذر: جذرُ كلّ كلمةٍ وصيغُها، و«اختر الصيغ» قائمةٌ يُلغى منها ما لا يُراد فيُعاد البحثُ بدونه
 function formsHTML(){
   if(!S.forms||!S.forms.length)return '';
-  return '<div class="summary">'+S.forms.map(f=>f.roots.length?
-    'بُحث بجذر ('+esc(f.roots.join('، '))+'): '+esc(f.forms.slice(0,8).join('، '))+(f.forms.length>8?'…':'')+' ('+cnt(f.forms.length,'صيغةٌ','صيغتان','صيغ','صيغةً')+')'+
-      (f.forms.length>8?' <span class="lnk" title="'+esc(f.forms.join('، '))+'">الصيغ كلّها</span>':'')+(f.cut?' · عُرضت أكثرُ الصيغ ورودًا':''):
-    '«'+esc(f.word)+'» لا جذرَ لها (أداةٌ أو علمٌ أو كلمةٌ غير معروفة)، فبُحث بها وبسوابقها').join('<br>')+'</div>';
+  const line=f=>{
+    if(!f.roots.length)return '«'+esc(f.word)+'» لا جذرَ لها (أداةٌ أو علمٌ أو كلمةٌ غير معروفة)، فبُحث بها وبسوابقها';
+    const on=f.forms.filter(x=>!f.dropped.includes(x));
+    return 'بُحث بجذر ('+esc(f.roots.join('، '))+'): '+esc(on.slice(0,8).join('، '))+(on.length>8?'…':'')+' ('+cnt(on.length,'صيغةٌ','صيغتان','صيغ','صيغةً')+')'+
+      (f.dropped.length?' · ألغيتَ '+cnt(f.dropped.length,'صيغةً','صيغتين','صيغ','صيغةً'):'')+(f.cut?' · عُرضت أكثرُ الصيغ ورودًا':'')};
+  const any=S.forms.some(f=>f.roots.length);
+  return '<div class="summary" id="formsbox">'+S.forms.map(line).join('<br>')+
+    (any?' <span class="lnk" id="formsb">اختر الصيغ</span><div id="formsp" style="display:none;margin-top:6px">'+
+      S.forms.filter(f=>f.roots.length).map((f,k)=>'<div style="margin:4px 0"><b>'+esc(f.word)+'</b> <span class="lnk" data-fall="'+k+'">الكلّ</span> · <span class="lnk" data-fnone="'+k+'">لا شيء</span><br>'+
+        f.forms.map(x=>'<label style="display:inline-block;margin-inline-end:10px"><input type="checkbox" data-form="'+esc(x)+'"'+(f.dropped.includes(x)?'':' checked')+'> '+esc(x)+'</label>').join('')+'</div>').join('')+
+      '<button type="button" class="btn2" id="formsgo">ابحث بالمختارة</button></div>':'')+'</div>';
+}
+function wireForms(){
+  const b=$('#formsb');if(!b)return;
+  b.onclick=()=>{const p=$('#formsp');p.style.display=p.style.display=='none'?'':'none'};
+  const box=$('#formsp'),groups=[...box.children].filter(d=>d.tagName=='DIV');
+  box.querySelectorAll('[data-fall],[data-fnone]').forEach(x=>x.onclick=()=>{const g=groups[+(x.dataset.fall??x.dataset.fnone)];g.querySelectorAll('[data-form]').forEach(c=>c.checked=x.dataset.fall!=null)});
+  $('#formsgo').onclick=()=>{const d=new Set();box.querySelectorAll('[data-form]').forEach(c=>{if(!c.checked)d.add(c.dataset.form)});S.drop=d;newSearch(S.q,S.mode,true,true)};
 }
 function drawResults(){
   const res=$('#results');
   $('#rsum').textContent=S.results.length?cnt(S.total,'صفحةٌ','صفحتان','صفحات','صفحةً'):'';
-  if(!S.results.length){res.innerHTML='<div class="wait">لم أجده في كتبك المقروءة'+covNote()+'.<br><span style="font-size:14px">جرّب «تسامحٌ مع أخطاء النقاط»، أو صيغةً أخرى للكلمة، أو «ألفاظٌ مجاورة».</span></div>';return}
+  if(!S.results.length){res.innerHTML=formsHTML()+'<div class="wait">لم أجده في كتبك المقروءة'+covNote()+'.<br><span style="font-size:14px">جرّب «تسامحٌ مع أخطاء النقاط»، أو صيغةً أخرى للكلمة، أو «ألفاظٌ مجاورة».</span></div>';wireForms();return}
   const lim=(S.books.size?' في الكتب المختارة':'')+(S.params&&S.params.fann?' في صنف «'+esc(S.params.fann)+'»':'');
   let h=lim||covNote()?'<div class="summary">'+lim+covNote()+'</div>':'';
   h+=formsHTML();
@@ -1856,7 +1874,7 @@ function drawResults(){
       (x.via_ayat?'<span class="tag" title="لم يُقرأ لفظها سليمًا في الكتاب، وعُرفت بمطابقة الآية: '+esc(x.via_ayat.join('، '))+'">بمطابقة الآية</span>':'')+'</div>';
   });
   if(S.results.length<S.total)h+='<button class="btn3 rmore" id="more">المزيد ('+AR(S.total-S.results.length)+' باقية)</button>';
-  res.innerHTML=h;
+  res.innerHTML=h;wireForms();
   res.querySelectorAll('[data-open]').forEach(b=>b.onclick=e=>{if(e.target.closest('[data-ren]'))return;const x=S.results[+b.dataset.open];openPage(x.book_id,x.n,true)});
   if($('#more'))$('#more').onclick=()=>{S.offset=S.results.length;run(false)};
 }

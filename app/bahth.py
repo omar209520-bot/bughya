@@ -6,6 +6,7 @@
   bahth.py --any "الغسل الوضوء"          أيُّ كلمةٍ منها
   bahth.py --near "النية الصلاة" --dist 8   كلمتان بينهما ٨ كلماتٍ فأقلّ (بلا سوابق)
   bahth.py --query 'صلا* AND NOT الجمعه'  صيغةُ البحث النصّيّ للمتمرّس: AND وOR وNOT وNEAR، والنجمةُ بادئة
+  bahth.py --root "قال" --drop "قالت،قالوا"   بالجذر، بلا صيغٍ يلغيها المستخدم
 
   خيارات:
     --exact               بلا سوابق
@@ -57,18 +58,21 @@ def _q(w: str, star: bool = False) -> str:
 def _forms(w: str, exact: bool, rasm: bool, root: bool = False, con=None) -> list:
     if root:
         import judhur
-        fs = judhur.forms(con, w)[0]
+        fs, rs, cut = judhur.forms(con, w)
         if fs:
-            ROOT_INFO.append({"word": w, "roots": judhur.roots_of(con, w), "forms": fs,
-                              "cut": len(fs) > judhur.LIMIT})
-            return fs
-        ROOT_INFO.append({"word": w, "roots": [], "forms": [], "cut": False})
+            keep = [f for f in fs if f not in DROP]
+            ROOT_INFO.append({"word": w, "roots": rs, "forms": fs, "cut": cut,
+                              "dropped": [f for f in fs if f in DROP]})
+            return keep or [w]
+        ROOT_INFO.append({"word": w, "roots": [], "forms": [], "cut": False, "dropped": []})
     forms = sorted({w} if exact else arabic.variants(w))
     return sorted({arabic.rasm(f) for f in forms}) if rasm else forms
 
 
 # ما بُحث به لكلّ كلمةٍ في البحث بالجذر (جذرُها وصيغُها)، لتعرضه الواجهة
 ROOT_INFO = []
+# صيغٌ ألغاها المستخدم من قائمة الصيغ (--drop): لا يُبحث بها
+DROP = set()
 
 
 def build(mode: str, toks: list, exact: bool, rasm: bool, dist: int = 10, root: bool = False, con=None) -> tuple:
@@ -354,7 +358,7 @@ def root_info() -> list:
     """لكلّ كلمةٍ بُحث بجذرها: جذرُها مفرَّقًا، وصيغُها، وهل قُطعت القائمة (لمخرجات --json)."""
     import judhur
     return [{"word": x["word"], "roots": [judhur.spell(r) for r in x["roots"]], "forms": x["forms"],
-             "cut": x["cut"]} for x in ROOT_INFO] or None
+             "cut": x["cut"], "dropped": x.get("dropped", [])} for x in ROOT_INFO] or None
 
 
 def root_lines() -> list:
@@ -363,10 +367,11 @@ def root_lines() -> list:
         if not x["roots"]:
             out.append("«%s»: لا جذرَ لها (أداةٌ أو علمٌ أو كلمةٌ غير معروفة)، فبُحث بها وبسوابقها" % x["word"])
             continue
-        fs = x["forms"]
-        out.append("«%s» بجذر (%s): %s%s (%s)" % (x["word"], "، ".join(x["roots"]), "، ".join(fs[:12]),
-                                                 "…" if len(fs) > 12 else "",
-                                                 count_word(len(fs), "صيغةٌ واحدة", "صيغتان", "صيغ", "صيغةً")))
+        fs = [f for f in x["forms"] if f not in x["dropped"]]
+        out.append("«%s» بجذر (%s): %s%s (%s)%s" % (x["word"], "، ".join(x["roots"]), "، ".join(fs[:12]),
+                                                   "…" if len(fs) > 12 else "",
+                                                   count_word(len(fs), "صيغةٌ واحدة", "صيغتان", "صيغ", "صيغةً"),
+                                                   (" · ألغيتَ: " + "، ".join(x["dropped"])) if x["dropped"] else ""))
     return out
 
 
@@ -382,6 +387,7 @@ def main() -> int:
     ap.add_argument("--exact", action="store_true")
     ap.add_argument("--rasm", action="store_true")
     ap.add_argument("--root", action="store_true")
+    ap.add_argument("--drop", help="صيغٌ يُلغى البحثُ بها في البحث بالجذر، بينها فاصلة")
     ap.add_argument("--layer", choices=["body", "foot", "all"], default="all")
     ap.add_argument("--book")
     ap.add_argument("--facet", action="store_true")
@@ -400,6 +406,8 @@ def main() -> int:
         con = store.connect(readonly=True)
     except FileNotFoundError as e:
         common.die(str(e))
+    if a.drop:
+        DROP.update(arabic.normalize(x) for x in re.split("[,،]", a.drop) if x.strip())
     root_con = None
     if a.root or (a.query and "~" in a.query):
         if not _roots_ready(con):

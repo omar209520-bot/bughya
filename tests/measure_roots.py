@@ -22,7 +22,7 @@ import bahth  # noqa: E402
 import judhur  # noqa: E402
 import store  # noqa: E402
 
-GOLDS = [ROOT / "tests" / "roots_heldout.tsv", ROOT / "tests" / "roots_gold.tsv"]
+GOLDS = [ROOT / "tests" / "roots_fresh.tsv", ROOT / "tests" / "roots_heldout.tsv", ROOT / "tests" / "roots_gold.tsv"]
 QUERIES = ["قال", "الصلاة", "العلم", "يرى", "الاتفاق", "محمد"]
 
 

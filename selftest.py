@@ -74,6 +74,10 @@ def roots_checks(report) -> None:
                                                                  pages("near", "قال الشافعي", dist=2)))
     report(pages("words", "محمد") == {5, 6} and not judhur.roots_of(con, "محمد"),
            "العَلَمُ لا يُوسَّع إلى جذره («محمد» لا يجلب «الحمد»)", str(pages("words", "محمد")))
+    bahth.DROP.add("قالوا")
+    dropped = pages("words", "قال")
+    bahth.DROP.clear()
+    report(dropped == {1, 2, 3, 7}, "الصيغةُ التي يلغيها المستخدم من قائمة الصيغ لا يُبحث بها", str(dropped))
     expr, seqs = bahth.raw_query("~قال AND الشافعي", False, con)
     report({h["row"]["n"] for h in bahth.search(con, expr, seqs, False, books={bid})} == {1, 7},
            "صيغةُ المتمرّس: ~ قبل الكلمة جذرُها", expr[:60])
