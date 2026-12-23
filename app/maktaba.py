@@ -42,6 +42,7 @@ ORDINALS = {"الأول": 1, "الاول": 1, "الثاني": 2, "الثالث":
             "السابع": 7, "الثامن": 8, "التاسع": 9, "العاشر": 10, "الحادي عشر": 11, "الثاني عشر": 12,
             "الثالث عشر": 13, "الرابع عشر": 14, "الخامس عشر": 15, "السادس عشر": 16, "السابع عشر": 17,
             "الثامن عشر": 18, "التاسع عشر": 19, "العشرون": 20, "العشرين": 20}
+READERS = {"windows": "قارئ ويندوز", "waraqa": "قارئ «ورقة»"}      # القارئُ الذي يختاره المستخدم للكتاب المصوَّر
 BTYPES = {"modern_print": "طبعة حديثة", "old_print": "طبعة قديمة", "lithograph": "طبعة حجرية", "manuscript": "مخطوط"}
 STATE_AR = {"done": "قُرئ", "reading": "يُقرأ", "pending": "ينتظر", "error": "تعذّر", "unsupported": "لا يُقرأ",
             "missing": "مفقود", "empty": "بلا نصّ"}
@@ -280,6 +281,14 @@ def read_book(con, b, ocr, defer: bool = False):
     """يقرأ كتابًا ويحفظ صفحاتِه. ومع defer: إن تبيّن عند فتحه أنّ نصّه المضمَّن معيبٌ فستُقرأ صفحاتُه كلُّها
     قراءةً آليّة (وهي بطيئة)، أُجّل إلى آخر الطابور وأُعيد «defer» ليُقرأ النصّيُّ السليمُ أوّلًا."""
     path = pathlib.Path(b["path"])
+    if b["reader"]:            # قارئٌ اختاره المستخدم لهذا الكتاب. فإن تعذّر لم يُقرأ بغيره من وراء ظهره، وبقي ما قُرئ منه
+        from readers.ocr import engine
+        ocr = engine(b["reader"])
+        if not ocr.ok:
+            con.execute("UPDATE books SET state='error', error=?, updated=? WHERE id=?", (ocr.reason, common.now(), b["id"]))
+            con.commit()
+            log("✗ %s: %s" % (path.name, ocr.reason))
+            return
     try:
         book = open_book(path, ocr)
     except ReaderError as e:
@@ -315,7 +324,7 @@ def read_book(con, b, ocr, defer: bool = False):
         if fresh:
             con.executemany("INSERT INTO toc(book_id, n, level, title) VALUES (?, ?, ?, ?)",
                             [(b["id"], n, lvl, t) for lvl, t, n in book.toc])
-            con.execute("UPDATE books SET done_pages=0, ocr_pages=0, weak_pages=0 WHERE id=?", (b["id"],))
+            con.execute("UPDATE books SET done_pages=0, ocr_pages=0, weak_pages=0, read_by=? WHERE id=?", (b["reader"], b["id"]))
         con.commit()
         done = 0 if fresh else (b["done_pages"] or 0)
         ocr_n = 0 if fresh else (b["ocr_pages"] or 0)
@@ -335,7 +344,7 @@ def read_book(con, b, ocr, defer: bool = False):
                 con.commit()
                 last_commit = t
             if t - last_prog > 1:
-                progress(current_page=done, current_method="قراءةٌ آليّة" if pg["method"] == "ocr" else "نصُّ الملفّ")
+                progress(current_page=done, current_method=("قراءةٌ آليّة" + (" بقارئ «ورقة»" if b["reader"] == "waraqa" else "")) if pg["method"] == "ocr" else "نصُّ الملفّ")
                 last_prog = t
             if STOP.exists():
                 break
@@ -463,7 +472,8 @@ def cmd_update(args) -> int:
         for b in todo:
             if STOP.exists():
                 break
-            if store.book(con, b["id"]) is None:  # أُخرج أثناء القراءة
+            b = store.book(con, b["id"])
+            if b is None:  # أُخرج أثناء القراءة
                 continue
             if read_book(con, b, ocr, defer=True) == "defer":
                 late.append(b["id"])
@@ -607,10 +617,12 @@ def cmd_set(args) -> int:
     b = store.book(con, args.id)
     if b is None:
         common.die("لا كتابَ بالرقم %s" % args.id)
-    fields = {k: getattr(args, k) for k in ("title", "author", "death", "fann", "notes", "volume", "btype")
+    fields = {k: getattr(args, k) for k in ("title", "author", "death", "fann", "notes", "volume", "btype", "reader")
               if getattr(args, k) is not None}
     if fields.get("btype") == "auto":
         fields["btype"] = None
+    if fields.get("reader") == "windows":
+        fields["reader"] = None
     if not fields:
         common.die("لم يُذكر شيءٌ يُسجَّل.")
     if "title" in fields:
@@ -619,7 +631,7 @@ def cmd_set(args) -> int:
                 (*fields.values(), common.now(), args.id))
     con.commit()
     labels = {"title": "العنوان", "author": "المؤلّف", "death": "الوفاة", "fann": "الفنّ", "notes": "ملاحظات",
-              "volume": "الجزء", "btype": "نوع الكتاب"}
+              "volume": "الجزء", "btype": "نوع الكتاب", "reader": "القارئ"}
     print("✓ سُجّل للكتاب [%s]: %s" % (ar(args.id), " · ".join("%s: %s" % (labels[k], v) for k, v in fields.items()
                                                               if k in labels)))
     return 0
@@ -697,6 +709,7 @@ def main() -> int:
         s.add_argument("--" + f)
     s.add_argument("--volume", type=int)
     s.add_argument("--btype", choices=list(BTYPES) + ["auto"], help="نوعُ الكتاب (auto: الاقتراحُ الآليّ)")
+    s.add_argument("--reader", choices=list(READERS), help="قارئُ الكتاب المصوَّر، ويسري عند إعادة قراءته")
     so = sub.add_parser("sources")
     so.add_argument("action", nargs="?", choices=["add", "remove"])
     so.add_argument("path", nargs="?")

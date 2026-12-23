@@ -71,6 +71,120 @@ def find_rules(samples: bytes, width: int, height: int, stride: int = None) -> l
     return out
 
 
+def find_columns(samples: bytes, width: int, height: int, stride: int = None) -> list:
+    """الخطوطُ الرأسيّة الطويلة في صورة الصفحة (إطارُ المتن في الطبعات القديمة)، ولو مالت قليلًا أو تقطّعت:
+    تُقسم الصفحةُ شرائحَ أفقيّة، ويُطلب في كلٍّ منها عمودٌ حبرُه متّصل، ثمّ توصل الأعمدةُ المتقاربة.
+    ← [[(y، x)، …]] نسبيّةً من الأعلى إلى الأسفل، وأوّلُها وآخرُها طرفا الخطّ."""
+    stride = stride or width
+    dark = samples.translate(_DARK)
+    n, near = 24, max(4, int(width * 0.007))
+    step = height // n
+    chains = []
+    for b in range(n):
+        y0 = b * step
+        hits, x = [], 0
+        cols = [dark[y0 * stride + x:(y0 + step) * stride:stride].count(1) >= 0.62 * step for x in range(width)]
+        while x < width:
+            if cols[x]:
+                a = x
+                while x < width and cols[x]:
+                    x += 1
+                if x - a <= width * 0.02:           # الأعرضُ ظلُّ حافّةٍ لا خطّ
+                    hits.append((a + x - 1) / 2)
+            x += 1
+        for h in hits:
+            best = min((c for c in chains if 0 < b - c[-1][0] <= 3 and abs(c[-1][1] - h) <= near * (b - c[-1][0])),
+                       key=lambda c: abs(c[-1][1] - h), default=None)
+            if best is not None:
+                best.append((b, h))
+            else:
+                chains.append([(b, h)])
+    out = []
+    for c in chains:
+        if len(c) < 0.4 * n:
+            continue
+
+        def end(b, x, d):               # الطرفُ الدقيق: يُتتبَّع الحبرُ إلى آخره
+            y, last = b * step + step // 2, b * step + step // 2
+            lo, hi = max(0, int(x) - near), min(width, int(x) + near + 1)
+            while 0 <= y < height and abs(y - last) <= 10:
+                if 1 in dark[y * stride + lo:y * stride + hi]:
+                    last = y
+                y += d
+            return last / height
+        pts = [((b + 0.5) * step / height, x / width) for b, x in c]
+        out.append([(end(*c[0], -1), pts[0][1]), *pts, (end(*c[-1], 1), pts[-1][1])])
+    return out
+
+
+def _col_x(col: list, y: float) -> float:
+    if y <= col[0][0]:
+        return col[0][1]
+    for (y0, x0), (y1, x1) in zip(col, col[1:]):
+        if y <= y1:
+            return x0 + (x1 - x0) * (y - y0) / ((y1 - y0) or 1)
+    return col[-1][1]
+
+
+def split_margin(lines: list, cols: list):
+    """الهامشُ المطبوع خارج إطار المتن (كتابٌ آخر أو حاشيةٌ على جانب الصفحة، وقد يحيط بها من أعلى وأسفل):
+    ← (أسطرُ المتن، أسطرُ الهامش). والسطرُ الذي قُرئ من الجانبين معًا يُقطع عند الخطّ بمواضع كلماته.
+    ولا يُعدّ هامشًا إلّا خمسةُ أسطرٍ فأكثر خارج خطٍّ رأسيٍّ طويل، أضيقُ من أسطر المتن بوضوح."""
+    med = lambda v: sorted(v)[len(v) // 2]
+    mid = lambda b: b["x"] + b["w"] / 2
+
+    def at(l):              # موضعُ السطر في الصورة نفسها: من كلماته (فقد تكون الصفحةُ عُدّلت من ميل)
+        ws = l.get("words")
+        return sum(w["y"] + w["h"] / 2 for w in ws) / len(ws) if ws else l["y"] + l["h"] / 2
+
+    def cut(l, col):        # ← (ما عن يسار الخطّ، ما عن يمينه)
+        x, ws = _col_x(col, at(l)), l.get("words")
+        if not ws:
+            return (l, None) if mid(l) < x else (None, l)
+        parts = [w for w in ws if mid(w) < x], [w for w in ws if mid(w) >= x]
+        if not parts[0] or not parts[1]:
+            return (l, None) if parts[0] else (None, l)
+        out = []
+        for p in parts:
+            x0, x1 = min(w["x"] for w in p), max(w["x"] + w["w"] for w in p)
+            out.append(dict(l, t=" ".join(w["t"] for w in p), x=x0, w=x1 - x0, words=p))
+        return tuple(out)
+
+    main, margin, span = lines, [], None
+    for col in cols:
+        inside = [l for l in main if col[0][0] <= at(l) <= col[-1][0]]
+        pairs = [cut(l, col) for l in inside]
+        sides = [[p[k] for p in pairs if p[k]] for k in (0, 1)]
+        if min(map(len, sides)) < 5:
+            continue
+        k = 0 if med([l["w"] for l in sides[0]]) < med([l["w"] for l in sides[1]]) else 1
+        out, keep = sides[k], sides[1 - k]
+        if med([l["w"] for l in out]) > 0.6 * med([l["w"] for l in keep]):
+            continue
+        margin += out
+        rest = []
+        for l in main:          # سطرُ الهامش الأوّل أو الأخير قد يجاوز الإطار، وبإزائه رقمُ الصفحة أو التعقيبة
+            if any(l is i for i in inside):
+                continue
+            p = cut(l, col)
+            if p[k] and (p[1 - k] is None or len(p[1 - k]["t"].split()) <= 2):
+                margin.append(p[k])
+                rest += [p[1 - k]] if p[1 - k] else []
+            else:
+                rest.append(l)
+        main = rest + keep
+        span = (min(col[0][0], span[0]), max(col[-1][0], span[1])) if span else (col[0][0], col[-1][0])
+    if span:                # ما أحاط بالإطار من أعلاه وأسفله: أسطرٌ طويلة، لا رقمُ الصفحة ولا التعقيبة
+        wide = 0.5 * med([l["w"] for l in main])
+        for zone in ([l for l in main if at(l) < span[0]], [l for l in main if at(l) > span[1]]):
+            rows = [r for r in merge_baselines(zone) if r["w"] >= wide]     # السطرُ قد يُقرأ قطعتين حول رقم الصفحة
+            zone = [l for l in zone if any(r["y"] <= l["y"] + l["h"] / 2 <= r["y"] + r["h"] for r in rows)]
+            if len(rows) >= 2:
+                margin += zone
+                main = [l for l in main if not any(l is z for z in zone)]
+    return main, margin
+
+
 def _foot_block(lines: list, idx: list, k: int) -> bool:
     """في القراءة الآليّة تتفاوت ارتفاعاتُ الأسطر، فقد لا يصغر سطرُ الحاشية الأوّلُ عن حجم الصفحة كلّها.
     فيُقارن ما بعده بما قبله: أسطرُه أصغرُ من أسطر المتن فوقه (وسطُها ٩٠٪ فأقلّ)، وقبله فراغٌ أوسعُ من تباعد الأسطر
@@ -239,8 +353,25 @@ def clean_ocr_foot(t: str) -> str:
 _ARABIC = __import__("re").compile("[\u0621-\u064a]")
 
 
-def split_page(lines: list, ocr: bool = False, rules: list = None) -> dict:
-    """lines: [{t, x, y, w, h, size, conf}] ← {head, body, foot, printed, boxes}."""
+def _box(l: dict, layer: str) -> dict:
+    bx = {"t": l["t"], "x": round(l["x"], 4), "y": round(l["y"], 4), "w": round(l["w"], 4), "h": round(l["h"], 4), "l": layer}
+    if l.get("words"):              # مواضعُ الكلمات (في القراءة الآليّة): للنقر على الكلمة في القارئ
+        bx["ws"] = [[w["t"], round(w["x"], 4), round(w["y"], 4), round(w["w"], 4), round(w["h"], 4)] for w in l["words"]]
+    return bx
+
+
+def split_page(lines: list, ocr: bool = False, rules: list = None, cols: list = None, framed: bool = False) -> dict:
+    """lines: [{t, x, y, w, h, size, conf}] ← {head, body, foot, printed, boxes}.
+    cols: خطوطُ find_columns، فيُفصل ما خارج الإطار ويوضع بعد الحاشية في طبقتها، وفي مواضع أسطره m=1.
+    framed: الأسطرُ متنٌ داخل إطارٍ وهامشُه خارجه، فلا تُعدّ منه حاشيةٌ إلّا تحت خطّ فصل."""
+    if cols:
+        main, margin = split_margin([l for l in lines if l["t"].strip()], cols)
+        if margin:
+            out, side = split_page(main, ocr, rules, framed=True), [l for l in merge_baselines(margin) if l["t"]]
+            text = "\n".join(clean_ocr(l["t"]) if ocr else l["t"] for l in side)
+            out["foot"] = "\n".join(t for t in (out["foot"], text) if t)
+            out["boxes"] += [dict(_box(l, "f"), m=1) for l in side]
+            return out
     lines = [l for l in merge_baselines([l for l in lines if l["t"].strip()]) if l["t"]]
     if not lines:
         return {"head": "", "body": "", "foot": "", "printed": None, "boxes": [], "catch": None}
@@ -296,7 +427,7 @@ def split_page(lines: list, ocr: bool = False, rules: list = None) -> dict:
     # الحاشية: أوّلُ سطرٍ يبدأ برقم حاشيةٍ بخطٍّ أصغر، بعد متنٍ، في النصف الأسفل تقريبًا
     small = 0.86 if ocr else 0.9
     start = None
-    for k, i in enumerate(body_idx):
+    for k, i in enumerate([] if framed else body_idx):
         l = lines[i]
         mark = (_OCR_FOOT.match(l["t"]) or _FOOT_MARK.match(l["t"])) if ocr else _FOOT_MARK.match(l["t"])
         # أسطرٌ مرقّمةٌ قبله (أبياتُ منظومة، أو قائمةٌ مرقّمة) ورقمُه يُكمل ترقيمَها (٢٢ ثمّ ٢٦): رقمُ بيتٍ لا رقمُ حاشية.
@@ -316,7 +447,7 @@ def split_page(lines: list, ocr: bool = False, rules: list = None) -> dict:
     rule_start = _rule_start(lines, body_idx, rules or [])
     if rule_start is not None:
         start = rule_start      # خطُّ الفصل في الصورة: ما تحته حاشية (ولو لم يبدأ برقم: تكملةُ حاشية الصفحة السابقة)
-    if start is None:   # بلا رقمٍ: الكتلةُ الصغيرةُ الخطّ المتّصلةُ بأسفل الصفحة
+    if start is None and not framed:   # بلا رقمٍ: الكتلةُ الصغيرةُ الخطّ المتّصلةُ بأسفل الصفحة
         k = len(body_idx)
         while k > 1 and lines[body_idx[k - 1]]["size"] <= size * (small - 0.04) and lines[body_idx[k - 1]]["y"] > 0.45:
             k -= 1
@@ -337,10 +468,6 @@ def split_page(lines: list, ocr: bool = False, rules: list = None) -> dict:
             else:
                 foot_out[-1] += " " + clean_ocr(t)
         foot = foot_out
-    boxes = [{"t": l["t"], "x": round(l["x"], 4), "y": round(l["y"], 4), "w": round(l["w"], 4),
-              "h": round(l["h"], 4), "l": layer[i]} for i, l in enumerate(lines)]
-    for bx, l in zip(boxes, lines):              # مواضعُ الكلمات (في القراءة الآليّة): للنقر على الكلمة في القارئ
-        if l.get("words"):
-            bx["ws"] = [[w["t"], round(w["x"], 4), round(w["y"], 4), round(w["w"], 4), round(w["h"], 4)] for w in l["words"]]
+    boxes = [_box(l, layer[i]) for i, l in enumerate(lines)]
     return {"head": " ".join(head), "body": "\n".join(body), "foot": "\n".join(foot), "printed": printed,
             "boxes": boxes, "catch": catch}

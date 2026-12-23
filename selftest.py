@@ -251,6 +251,56 @@ def main() -> int:
         x = TMP / "t.xlsx"
         tadqiq.to_xlsx(res["items"], x, "فصل.docx", res["coverage"])
         report(x.is_file() and x.stat().st_size > 1000, "تصديرُ نتيجة التدقيق إلى إكسل")
+        # قارئُ «ورقة»: فصلُ الموصول ووصلُ المقطوع بشرطي التردّد والقاموس، بلا تبديل حرف
+        from readers import waraqa_ocr
+        line, lex = "الخبركرفيعوالاسم", {"الخبر", "كرفيع", "والاسم", "كتاب"}
+        g = [0.0] * len(line)
+        g[5], g[10] = 0.2, 0.9
+        part = lambda t: (lambda i, j: t[i:j])
+        two = "كتاب"
+        report(waraqa_ocr.cuts(g, part(line), lex.__contains__) == [5, 10]
+               and waraqa_ocr.cuts(g, part(line), None) == [10]
+               and waraqa_ocr.cuts([0, 0, 0.6, 0], part(two), lex.__contains__) == []
+               and waraqa_ocr.cuts([0, 0, 0.99, 0], part(two), lex.__contains__) == [2],
+               "قارئُ «ورقة»: المسافةُ المتردَّد فيها تُحسم بالقاموس وحدها")
+        # الهامشُ المطبوع خارج إطار المتن: يُفصل، ويُقطع عنده السطرُ المقروء من الجانبين، ولا يُمسّ متنُ إطارٍ بلا هامش
+        from readers import layout
+        W, H = 600, 900
+        img = bytearray(b"\xff" * (W * H))
+        for y in range(60, 840):
+            for x in (40, 41, 450 + y // 150, 451 + y // 150):       # خطّان، والأيمنُ مائلٌ قليلًا
+                img[y * W + x] = 0
+        cols = layout.find_columns(bytes(img), W, H)
+        wd = lambda t, x, y: {"t": t, "x": x, "y": y, "w": 0.1, "h": 0.02}
+        row = lambda ws: {"t": " ".join(w["t"] for w in ws), "x": ws[-1]["x"], "y": ws[0]["y"], "h": 0.02, "size": 0.02,
+                          "w": ws[0]["x"] + 0.1 - ws[-1]["x"], "words": ws}
+        ys = [0.1 + 0.04 * i for i in range(20)]
+        inner = lambda y: [wd("متن", x, y) for x in (0.6, 0.45, 0.3, 0.1)]
+        got = layout.split_page([row([wd("هامش", 0.85, y)] + inner(y)) for y in ys], True, [], cols)
+        plain = [row(inner(y)) for y in ys]
+        report(len(cols) == 2 and got["body"].split() == ["متن"] * 80 and got["foot"].split() == ["هامش"] * 20
+               and layout.split_page(plain, True, [], cols) == layout.split_page(plain, True, []),
+               "الهامشُ المطبوع خارج الإطار يُفصل عن المتن", "%d خطوط: %s" % (len(cols), got["body"][:40]))
+        # كتابٌ اختير له قارئٌ غيرُ حاضر: لا يُقرأ بغيره، ويُذكر السبب، ويبقى ما قُرئ منه
+        con = store.connect()
+        row = con.execute("SELECT * FROM books WHERE kind = 'pdf' AND state = 'done' LIMIT 1").fetchone()
+        if row is not None:
+            before = con.execute("SELECT COUNT(*) FROM pages WHERE book_id = ?", (row["id"],)).fetchone()[0]
+            old, os.environ[waraqa_ocr.ENV] = os.environ.get(waraqa_ocr.ENV), str(TMP / "لا شيء")
+            keep, waraqa_ocr._ENGINE = waraqa_ocr._ENGINE, None
+            con.execute("UPDATE books SET reader = 'waraqa', state = 'pending' WHERE id = ?", (row["id"],))
+            con.commit()
+            import maktaba
+            maktaba.read_book(con, store.book(con, row["id"]), None)
+            now = store.book(con, row["id"])
+            after = con.execute("SELECT COUNT(*) FROM pages WHERE book_id = ?", (row["id"],)).fetchone()[0]
+            report(now["state"] == "error" and "ورقة" in now["error"] and before == after > 0,
+                   "القارئُ الغائب لا يُبدَّل بغيره، ولا يذهب ما قُرئ", "%s · %s · %s" % (now["state"], before, after))
+            waraqa_ocr._ENGINE = keep
+            os.environ.pop(waraqa_ocr.ENV)
+            if old:
+                os.environ[waraqa_ocr.ENV] = old
+        con.close()
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -270,6 +320,19 @@ def main() -> int:
             png = pg.get_pixmap(matrix=pymupdf.Matrix(3, 3), alpha=False).tobytes("png")
             got = arabic.normalize(" ".join(x["text"] for x in eng.recognize(png)))
             report("الرحمن" in got, "القراءةُ الآليّة (%s)" % eng.name, "قرأت: " + got[:60], core=False)
+            two = engine("waraqa")          # قارئٌ اختياريّ: يُفحص إن كان حاضرًا
+            if two.ok:
+                import subprocess      # القارئان في عمليّةٍ واحدة، ومحرّكُ النظام أوّلًا كما في maktaba (كانت تسقط)
+                code = ("import sys; sys.path.insert(0, %r); from readers.ocr import engine; "
+                        "sys.exit(0 if engine().ok and engine('waraqa').ok else 3)" % str(pathlib.Path(__file__).resolve().parent / "app"))
+                rc = subprocess.run([sys.executable, "-c", code], capture_output=True).returncode
+                report(rc == 0, "القارئان يعملان في عمليّةٍ واحدة", "رمزُ الخروج %s" % rc, core=False)
+                got = two.recognize(png)
+                text = arabic.normalize(" ".join(x["text"] for x in got))
+                spots = [w for x in got for w in x["words"]]
+                report("الرحمن" in text and all(0 <= w["x"] <= 1 and 0 < w["w"] <= 1 for w in spots)
+                       and [w["x"] for w in spots] == sorted((w["x"] for w in spots), reverse=True),
+                       "القراءةُ الآليّة (%s)" % two.name, "قرأت: " + text[:60], core=False)
     except Exception as e:
         report(False, "القراءةُ الآليّة", repr(e), core=False)
 

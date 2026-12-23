@@ -231,6 +231,8 @@ def api_words(q: dict):
         ws = [w for bx in boxes if bx.get("l") == lay for w in (bx.get("ws") or [])]
         res[key] = _align(p[key], ws, doubt)
     _fixes(p, res)
+    if any(bx.get("m") for bx in boxes):        # في هامش الصفحة كلامٌ فُصل عن المتن (readers/layout.split_margin)
+        res["margin"] = "الحاشية والهامش" if any(bx.get("l") == "f" and not bx.get("m") for bx in boxes) else "الهامش"
     return res
 
 
@@ -296,7 +298,7 @@ def api_books(q: dict):
         return rows
     import store
     keep = ("id", "title", "author", "death", "fann", "series", "volume", "unit", "state", "kind", "pages", "done_pages",
-            "ocr_pages", "hints", "btype", "btype_auto")
+            "ocr_pages", "hints", "btype", "btype_auto", "reader", "read_by")
     return [dict({k: r.get(k) for k in keep}, unclear=store.unclear_title(r),
                  cover=pathlib.Path(r.get("path") or "").suffix.lower() in (".pdf", ".epub", ".png", ".jpg", ".jpeg",
                                                                             ".tif", ".tiff", ".bmp", ".webp"))
@@ -510,6 +512,41 @@ def api_btype(body: dict) -> dict:
         return {"error": "نوعٌ غير معروف."}
     out, code = run("maktaba.py", "set", int(body["b"]), "--btype", t)
     return {"ok": code == 0, "text": out.strip()}
+
+
+def api_reader_state(q: dict) -> dict:
+    """أحاضرٌ قارئُ «ورقة» على هذا الجهاز؟ (بلا تحميله)"""
+    from readers import waraqa_ocr
+    why = waraqa_ocr.missing()
+    return {"ok": not why, "reason": why}
+
+
+def api_reader(body: dict) -> dict:
+    """اختيارُ قارئ الكتاب المصوَّر، ثمّ إعادةُ قراءته به من أوّله في الخلفيّة."""
+    import maktaba
+    r = str(body.get("r", ""))
+    try:
+        b = int(body.get("b"))
+    except (TypeError, ValueError):
+        return {"error": "رقمُ الكتاب غير صحيح."}
+    if r not in maktaba.READERS:
+        return {"error": "قارئٌ غير معروف."}
+    if r == "waraqa":
+        st = api_reader_state({})
+        if not st["ok"]:
+            return {"error": st["reason"]}
+    if maktaba.running():          # تُوقَف القراءةُ الجارية بعد صفحتها، ويُقرأ هذا الكتاب أوّلًا، ثمّ تُستأنف من حيث بلغت
+        run("maktaba.py", "stop")
+        end = time.time() + 120         # بعد الإيقاف يُبنى القاموس، وقد يبلغ دقيقةً في المكتبة الكبيرة
+        while maktaba.running() and time.time() < end:
+            time.sleep(0.5)
+        if maktaba.running():
+            return {"error": "القراءة جارية الآن ولم تتوقّف بعد: أعد الاختيار بعد قليل."}
+    run("maktaba.py", "first", b, *[i for i in maktaba.first_ids() if i != b])
+    out, code = run("maktaba.py", "set", b, "--reader", r)
+    if code != 0:
+        return {"error": out.strip().lstrip("✗ ") or "تعذّر الحفظ."}
+    return api_reread_book({"b": b})
 
 
 def api_progress(q: dict) -> dict:
@@ -989,6 +1026,7 @@ GET = {
     "/api/ayat": api_ayat,
     "/api/words": api_words,
     "/api/progress": api_progress,
+    "/api/reader-state": api_reader_state,
     "/api/ocr": api_ocr,
     "/api/tadqiq/job": api_tadqiq_job,
     "/api/tadqiq/xlsx": api_tadqiq_xlsx,
@@ -1020,6 +1058,7 @@ POST = {
     "/api/groups": api_groups_set,
     "/api/pick-folder": api_pick_folder,
     "/api/btype": api_btype,
+    "/api/reader": api_reader,
     "/api/book-set": api_book_set,
     "/api/book-cat": api_book_cat,
     "/api/cats": api_cats_set,
@@ -1199,7 +1238,7 @@ def run_app() -> int:
     try:
         import webview
         webview.settings["ALLOW_DOWNLOADS"] = True
-        win = webview.create_window("بُغية", url, width=1280, height=840, min_size=(820, 560), text_select=True)
+        win = webview.create_window(os.environ.get("BUGHYA_TITLE") or "بُغية", url, width=1280, height=840, min_size=(820, 560), text_select=True)
         win.events.shown += close_splash
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(common.DATA / "window"))
         if srv:
@@ -1547,7 +1586,7 @@ header .ver button{background:none;border:0;color:#e9e2c8;font:12px var(--ui);cu
 <div class="asec"><button class="btn2" id="unins">إزالة البرنامج من جهازك</button>
 <div id="uninsq" style="display:none;margin-top:8px">تُزال «بُغية» من جهازك، وتبقى كتبُك المقروءة وإعداداتُك محفوظةً إن نصّبتها ثانية.<br>
 <button class="btn" id="uninsy">نعم، أزِلها</button> <button class="btn2" id="uninsn">إلغاء</button></div></div>
-<div class="asec muted">الأصل: مبنيٌّ على «هديّة وَتَد» من «وَتَد الوقفيّة للمساندة الأكاديميّة والتعليم».<br>خطُّ الاسم: الرقعة (Aref Ruqaa) برخصة SIL OFL.</div>
+<div class="asec muted">الأصل: مبنيٌّ على «هديّة وَتَد» من «وَتَد الوقفيّة للمساندة الأكاديميّة والتعليم».<br>خطُّ الاسم: الرقعة (Aref Ruqaa) برخصة SIL OFL.<br>قارئُ الكتب القديمة: «ورقة» من iEasyBooks، برخصة Apache-2.0.</div>
 <div style="text-align:left;margin-top:8px"><button class="btn" id="abtx">إغلاق</button></div></div></div>
 <div class="banner" id="updbar" style="display:none"></div>
 <div class="banner" id="bkbar" style="display:none">مضى شهرٌ على آخر نسخةٍ احتياطيّة. <button class="btn2" id="bkbarmk">اصنعها الآن</button> <span class="lnk" id="bkbarno">لاحقًا</span></div>
@@ -1876,7 +1915,8 @@ async function openPage(b,n,img,auto){
   const bk=Array.isArray(BOOKS)&&BOOKS.find(x=>x.id==p.book_id);PV.total=bk?bk.pages:0;
   $('#pvtot').textContent=PV.total?'من '+AR(PV.total):'';
   $('#pvgo').max=PV.total||'';
-  if(bk&&OLD.includes(bk.btype)&&p.method=='ocr')$('#pvnote').innerHTML='<div class="oldnote">هذا الكتاب '+BT[bk.btype]+'، والقراءة الآلية فيه ضعيفة جدًّا: اعتمد على صورة الصفحة، ولا تنقل من النص المستخرج.</div>';
+  if(bk&&bk.read_by=='waraqa'&&p.method=='ocr')$('#pvnote').innerHTML='<div class="oldnote">قُرئت هذه الصفحة بقارئ «ورقة». وهو أدقّ في الطباعة القديمة، لكنّه يخطئ، وقد يُسقط سطرًا بلا علامة: قابل ما تنقله بصورة الصفحة.</div>';
+  else if(bk&&OLD.includes(bk.btype)&&p.method=='ocr')$('#pvnote').innerHTML='<div class="oldnote">هذا الكتاب '+BT[bk.btype]+'، والقراءة الآلية فيه ضعيفة جدًّا: اعتمد على صورة الصفحة، ولا تنقل من النص المستخرج.'+(WRQ.ok?' ويمكنك أن تعيد قراءته بقارئ «ورقة» من بطاقته في «كتبي».':'')+'</div>';
   drawCatch(p);
   drawWords(p);       // المقروءةُ آليًّا، وصفحاتُ ملفّات وورد المصلَحة (يعيد لها الخادمُ كلماتِها بلا مواضع)
   loadPvToc(p);
@@ -1938,7 +1978,8 @@ async function drawWords(p,keep){
     const tip=w.x?'صحّحتَها من الصورة · قُرئت: «'+w.t+'»':w.ok?'أقررتَها صحيحةً كما قُرئت':w.d?(w.c?'في قاموس كتبك، لكنّها لم ترد فيها بجوار ما حولها، وورد مكانَها ما يخالفها في النقط؛ فقد تكون '+SRC+': قابلها بالصورة':'ليست في قاموس كتبك، فقد تكون '+SRC+': قابلها بالصورة'):'';
     return '<span class="wd'+cls+'" data-l="'+lay+'" data-i="'+w.i+'"'+(tip?' title="'+esc(tip)+'"':'')+(w.b?' data-b="'+w.b.join(',')+'"':'')+'>'+esc(w.x||w.t)+'</span>'}).join(' ')+(i<lines.length-1?sp[i]:'')).join('')};
   $('#pvbody').innerHTML=render(r.body||[],'body');
-  if(r.foot&&r.foot.length&&p.foot)$('#pvfoot').innerHTML='<b>الحاشية:</b>\n'+render(r.foot,'foot');
+  if(r.margin)p.footName=r.margin;
+  if(r.foot&&r.foot.length&&p.foot)$('#pvfoot').innerHTML='<b>'+(r.margin||'الحاشية')+':</b>\n'+render(r.foot,'foot');
   document.querySelectorAll('#pv .wd').forEach(s=>s.onclick=e=>{if(!String(getSelection()).trim())openCard(s)});
   const n=document.createElement('div');n.className='note';n.id='pvwnote';
   n.textContent=(r.text?(!r.lexicon?'':doubts?('نصُّ هذا الملفّ أُعيد بناؤه من خطّه، وقد يخطئ البناء. و'+AR(doubts)+' كلمةً تحتها خطٌّ متموّجٌ برتقاليّ: ليست في قاموس كتبك، أو هي فيه لكنّها غريبةٌ بين جارتيها؛ فقابلها بصورة الصفحة قبل نقلها. وما لا خطَّ تحته قد يكون خاطئًا أيضًا.')
@@ -2134,7 +2175,7 @@ function pvQuote(){const p=PV.data;if(!p)return null;const sel=pvSel(),g=getSele
 ['pvcopy','pvadd'].forEach(id=>$('#'+id).onmousedown=e=>e.preventDefault());   // لا يُفقِد الضغطُ التحديد
 $('#pvcopy').onclick=()=>{
   const p=PV.data,q=pvQuote();if(!q){toast('لا نصَّ في هذه الصفحة');return}
-  copy('«'+q.text+'» — '+p.cite+' · رقم الكتاب '+AR(p.book_id)+(q.foot?' · الحاشية':'')+
+  copy('«'+q.text+'» — '+p.cite+' · رقم الكتاب '+AR(p.book_id)+(q.foot?' · '+(p.footName||'الحاشية'):'')+
     (p.method=='ocr'?(q.checked?' (قراءةٌ آليّة، قوبلت كلماتُها المشكوكُ فيها بالصورة'+(q.fixes.length?' وصُحّح منها '+AR(q.fixes.length):'')+')':' (قراءةٌ آليّة لم تُقابَل بالصورة)'):
      q.fixes.length?' (صُحّح منه '+AR(q.fixes.length)+' من صورة الصفحة)':''));
 };
@@ -2383,7 +2424,7 @@ async function loadBooks(){$('#btab').innerHTML='<div class="wait">الكتبُ 
 function how(b){
   let h='';
   if(b.done_pages){const sh=(b.ocr_pages||0)/b.done_pages;
-    h=sh>0.9?'<span class="tag ocr">قراءة آلية</span>':sh>0.05?'<span class="tag ocr">قراءة مختلطة</span>':'<span class="tag">نص الملف</span>'}
+    h=sh>0.9?'<span class="tag ocr">قراءة آلية'+(b.read_by=='waraqa'?' بـ«ورقة»':'')+'</span>':sh>0.05?'<span class="tag ocr">قراءة مختلطة</span>':'<span class="tag">نص الملف</span>'}
   try{const x=b.hints&&JSON.parse(b.hints);           // المكرَّرُ والمشابهُ يظهران وإن لم تُقرأ صفحة
     if(x)for(const k of ['dup','similar','note'])if(x[k])h+='<div style="font-size:12px;margin-top:3px">'+esc(x[k])+'</div>'}catch(e){}
   return h}
@@ -2392,6 +2433,20 @@ const OLD=['old_print','lithograph','manuscript'];
 function btOptions(b){const cur=b.btype||'auto';
   return '<option value="auto"'+(cur=='auto'?' selected':'')+'>'+(b.btype_auto?'تلقائي: '+BT[b.btype_auto]:'النوع: لم يُحدَّد')+'</option>'+
    Object.entries(BT).map(([k,v])=>'<option value="'+k+'"'+(cur==k?' selected':'')+'>'+v+'</option>').join('')}
+// قارئُ الكتاب المصوَّر: محرّكُ ويندوز، أو «ورقة» للكتب القديمة. ولا يظهر الاختيارُ إلّا إن كان «ورقة» حاضرًا على الجهاز
+let WRQ={ok:false};
+api('/api/reader-state').then(r=>{WRQ=r;if(Array.isArray(BOOKS)&&$('#p-books').classList.contains('on'))drawBooks()}).catch(()=>{});
+const RD={windows:'قارئ ويندوز',waraqa:'قارئ «ورقة» للكتب القديمة'};
+function rdSelect(b){
+  if(!(WRQ.ok||b.reader)||!['pdf','image'].includes(b.kind)||!(b.ocr_pages||b.reader||b.state=='empty'))return '';
+  return '<select class="bt" data-rdr="'+b.id+'" title="القارئ الذي يقرأ صور هذا الكتاب">'+
+    Object.entries(RD).map(([k,v])=>'<option value="'+k+'"'+((b.reader||'windows')==k?' selected':'')+'>'+v+'</option>').join('')+'</select>'}
+async function setReader(s){
+  const b=BOOKS.find(x=>x.id==+s.dataset.rdr),n=b.pages||b.done_pages||0,per=s.value=='waraqa'?5:1,m=Math.round(n*per/60),long=m<2?'دقيقة أو دقيقتين':m<11?AR(m)+' دقائق':AR(m)+' دقيقة';
+  if(!confirm('سيُقرأ الكتاب من أوّله ('+AR(n)+' صفحة) ب'+RD[s.value]+'، ويحلّ النصّ الجديد محلّ القديم، وقد يستغرق ذلك نحو '+long+'. أأبدأ؟')){s.value=b.reader||'windows';return}
+  s.disabled=true;if(PG&&PG.running)toast('تُوقَف القراءة الجارية أوّلًا، ثم يبدأ هذا الكتاب…');const r=await api('/api/reader',null,{b:b.id,r:s.value});
+  s.disabled=false;if(r.error){toast(r.error);s.value=b.reader||'windows';return}
+  b.reader=s.value=='windows'?null:s.value;toast('بدأت إعادة قراءة الكتاب');pollProgress()}
 function coverKind(b){if(['error','unsupported','empty','missing','duplicate'].includes(b.state))return 'bad';if(!b.done_pages)return 'wait';return (b.ocr_pages||0)/b.done_pages>0.05?'ocr':''}
 function bookTitle(b){return (b.series||b.title||'')+(b.volume?' ج'+AR(b.volume):'')}
 // الأصناف: صنفٌ واحدٌ لكلّ كتاب، والقائمةُ في categories.json
@@ -2429,7 +2484,7 @@ function drawBooks(){
     (part?'<div class="prog"><i style="width:'+Math.round(100*(b.done_pages||0)/b.pages)+'%"></i></div>':'')+
     '<div class="meta">'+AR(b.done_pages||0)+(part?' من '+AR(b.pages):'')+' '+(b.unit=='قطعة'?'قطعة':'صفحة')+' ، '+(STATE[b.state]||esc(b.state))+'<br>'+how(b)+'</div>'+
     catSelect(b)+
-    '<select class="bt" data-bt="'+b.id+'" title="نوع الكتاب">'+btOptions(b)+'</select>'+
+    '<select class="bt" data-bt="'+b.id+'" title="نوع الكتاب">'+btOptions(b)+'</select>'+rdSelect(b)+
     '<div class="acts"><span class="lnk" data-sb="'+b.id+'">ابحث فيه</span>'+
     (b.unclear?'':'<span class="lnk" data-ren="'+b.id+'">بياناته</span>')+'</div>'+(b.unclear?'<div class="meta">'+noTitle(b.id)+'</div>':'')+'</div>'}).join('');
   document.querySelectorAll('[data-cat]').forEach(s=>s.onchange=async()=>{const id=+s.dataset.cat;
@@ -2442,6 +2497,7 @@ function drawBooks(){
     w.querySelector('button').onclick=add;inp.onkeydown=e=>{if(e.key=='Enter')add();if(e.key=='Escape')drawBooks()}});
   document.querySelectorAll('[data-bt]').forEach(s=>s.onchange=async()=>{const r=await api('/api/btype',null,{b:+s.dataset.bt,t:s.value});
     if(r.error||!r.ok){toast(r.error||'تعذّر الحفظ');return}const bk=BOOKS.find(x=>x.id==+s.dataset.bt);bk.btype=s.value=='auto'?null:s.value;toast('حُفظ نوع الكتاب')});
+  document.querySelectorAll('[data-rdr]').forEach(s=>s.onchange=()=>setReader(s));
   document.querySelectorAll('[data-sb]').forEach(a=>a.onclick=()=>{S.books=new Set([+a.dataset.sb]);show('search');$('#q').focus();toast('اكتب ما تبحث عنه؛ وسيُحصر في هذا الكتاب');if(S.q){S.offset=0;S.results=[];run(false)}});
   document.querySelectorAll('[data-rd]').forEach(a=>a.onclick=()=>{readBook(+a.dataset.rd,1,'books')});
 }

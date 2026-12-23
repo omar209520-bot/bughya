@@ -27,6 +27,7 @@
 ## الترخيص
 - يستعمل البرنامج مكتبة PyMuPDF، وترخيصُها GNU AGPL-3.0؛ فيُنشر كودُ «بُغية» بالترخيص نفسه.
 - خطُّ اسم البرنامج: الرقعة (Aref Ruqaa) برخصة SIL OFL.
+- قارئُ الكتب القديمة: من مشروع [ورقة](https://github.com/ieasybooks/waraqa) (iEasyBooks) برخصة Apache-2.0، والقدرُ المأخوذ منه في `app/readers/waraqa_lib`.
 
 ## للمطوّرين
 - التشغيل من الكود: `run.bat` (يجهّز بيئته أوّلَ مرّة). والبناء: `build_exe.bat` ثمّ ملفُّ التثبيت في `installer/bughya.iss`.

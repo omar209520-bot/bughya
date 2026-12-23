@@ -82,6 +82,15 @@ class _Win:
 
     def __init__(self):
         self.ok, self.reason = False, ""
+        try:        # حزمةُ winrt معها نسخةٌ قديمة من مكتبة C++ تُسقط العمليّةَ إن حُمّل بعدها قارئُ «ورقة»: تُحمَّل أوّلًا
+            # النسخةُ التي مع البرنامج المبنيّ (فقد تكون نسخةُ جهاز المستخدم قديمةً أو غائبة)، أو نسخةُ ويندوز في التشغيل من الكود
+            import ctypes
+            import os
+            import sys
+            base = getattr(sys, "_MEIPASS", None) or os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+            ctypes.WinDLL(os.path.join(base, "msvcp140.dll"))
+        except OSError:
+            pass
         try:
             from winrt.windows.media.ocr import OcrEngine
         except ImportError:
@@ -151,8 +160,12 @@ class _Win:
         return out
 
 
-def engine():
+def engine(name: str = None):
+    """محرّكُ النظام، أو قارئٌ اختاره المستخدم لكتابٍ بعينه («waraqa»: readers/waraqa_ocr.py)."""
     global _ENGINE
+    if name == "waraqa":
+        from readers import waraqa_ocr
+        return waraqa_ocr.engine()
     if _ENGINE is None:
         if sys.platform == "darwin":
             _ENGINE = _Mac()
