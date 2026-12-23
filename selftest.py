@@ -336,6 +336,22 @@ def main() -> int:
     except Exception as e:
         report(False, "القراءةُ الآليّة", repr(e), core=False)
 
+    try:                                     # رفُّ «كتبي»: أجزاءُ الكتاب في بطاقة، وما لا يُعرف أنّه كتابٌ واحد لا يُجمع
+        import raff
+        row = lambda i, path, title: {"id": i, "path": "C:\\ك\\" + path, "title": title, "title_source": "file", "series": None,
+                                      "volume": None, "state": "done"}
+        rows = [row(1, "X12 كتاب المثال- 1-3\\02.pdf", "02"), row(2, "X12 كتاب المثال- 1-3\\01.pdf", "01"),
+                row(3, "X12 كتاب المثال- 1-3\\03.pdf", "كتاب المثال (ج٣)"),
+                row(4, "شتى\\1.pdf", "1"), row(5, "شتى\\2.pdf", "2"), row(6, "شتى\\أ.pdf", "كتاب أول"), row(7, "شتى\\ب.pdf", "كتاب ثان")]
+        g = raff.groups(rows)
+        ok = [i for i in sorted(g, key=lambda i: g[i][2])] == [2, 1, 3] and g[1][1] == "كتاب المثال"
+        raff.set_split([1, 2, 3], True)
+        ok = ok and not raff.groups(rows) and len(raff.groups(rows, keep_split=False)) == 3
+        raff.set_split([1, 2, 3], False)
+        report(ok and len(raff.groups(rows)) == 3, "جمعُ أجزاء الكتاب في «كتبي» وفصلُها", repr(g))
+    except Exception as e:
+        report(False, "جمعُ أجزاء الكتاب في «كتبي» وفصلُها", repr(e))
+
     print("النتيجة: %d من %d" % (sum(results), len(results)))
     shutil.rmtree(TMP, ignore_errors=True)
     return 0 if core_ok else 1
