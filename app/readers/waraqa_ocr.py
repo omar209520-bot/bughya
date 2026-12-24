@@ -6,7 +6,8 @@ BUGHYA_WARAQA. وهو أبطأُ من محرّك ويندوز وأدقُّ من�
 
 - القارئُ يعطي لكلّ شريحةٍ من صورة السطر احتمالَ كلّ حرف، ومنها تُؤخذ مواضعُ الكلمات في الصورة واحتمالُ المسافة بين كلّ حرفين.
 - ووصلُ الكلمتين وقطعُ الكلمة يُراجَعان بقاموس المستخدم إن كان صالحًا، بشرطين معًا: أن يتردّد القارئُ في المسافة نفسها، وأن
-  يعرف القاموسُ ما تصير إليه الكلمة ولا يعرف ما كانت عليه. ولا يُبدَّل حرفٌ أبدًا.
+  يعرف القاموسُ ما تصير إليه الكلمة ولا يعرف ما كانت عليه.
+- وإن حضر قاموسُ الشيوع (readers/kalimat.py) قام مقام ذلك، ورجّح أيضًا بين حرفين تردّد بينهما القارئ. ولا يُكتب حرفٌ لم يقترحه القارئ.
 """
 import os
 import pathlib
@@ -157,10 +158,12 @@ class _Waraqa:
     def recognize(self, png: bytes):
         import cv2
         import numpy as np
+        from readers import kalimat
         from readers.waraqa_lib.bidi import logical_from_visual
         from readers.waraqa_lib.lines import PAD_RIGHT, line_crop, normalize_contrast, scale_to_height
         import lexicon
-        known = lexicon.known if lexicon.ready() else None
+        common_words = kalimat.load()
+        known = lexicon.known if common_words is None and lexicon.ready() else None
         gray = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
         H, W = gray.shape
         prob = self._map(gray)
@@ -191,11 +194,15 @@ class _Waraqa:
             x[0, 0, :, :a.shape[1]] = a
             logp, lengths = self.session.run(None, {"image": x, "widths": np.array([a.shape[1]], np.int64)})
             n = int(lengths[0])
-            chars, conf = self._chars(np.exp(logp[0, :n]))
+            probs = np.exp(logp[0, :n])
+            chars, conf = self._chars(probs)
             if not chars:
                 continue
             word = lambda i, j: logical_from_visual("".join(c[0] for c in chars[i:j])).strip()
-            at = cuts([c[2] for c in chars], word, known)
+            if common_words is None:
+                at = cuts([c[2] for c in chars], word, known)
+            else:
+                chars, at = kalimat.refine(probs, chars, self.alphabet, self.space, common_words)
             h = b[3] - b[1]
             left, span = b[0] - PAD * h, b[2] - b[0] + 2 * PAD * h
             place = lambda t: min(b[2], max(b[0], left + span * t / n))

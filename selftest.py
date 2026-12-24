@@ -263,6 +263,17 @@ def main() -> int:
                and waraqa_ocr.cuts([0, 0, 0.6, 0], part(two), lex.__contains__) == []
                and waraqa_ocr.cuts([0, 0, 0.99, 0], part(two), lex.__contains__) == [2],
                "قارئُ «ورقة»: المسافةُ المتردَّد فيها تُحسم بالقاموس وحدها")
+        # قاموسُ الشيوع: يرجّح بين ما تردّد فيه القارئ وحده، ولا يمسّ ما وثق به ولا الأرقام
+        from readers import kalimat
+        words = kalimat.Kalimat(kalimat.pack({"فصل": 300000, "قصل": 150, "في": 30000000, "الكتاب": 900000}))
+        seen = lambda t, gaps: [(c, i, gaps.get(i, 0.0), i) for i, c in enumerate(t[::-1])]
+        report(kalimat.choose("لصق", [("لصق", -0.6), ("لصف", -0.9)], words.weight) == "لصف"
+               and kalimat.choose("لصق", [("لصق", -0.01), ("لصف", -6.0)], words.weight) is None
+               and kalimat.choose("2لصق", [("2لصق", -0.6), ("3لصف", -0.7)], words.weight) is None
+               and kalimat.spaces(seen("فيالكتاب", {6: 0.3}), words.weight) == [6]
+               and kalimat.spaces(seen("فيالكتاب", {}), words.weight) == []
+               and kalimat.load() is not None,
+               "قاموسُ «ورقة»: يُرجَّح به ما تردّد فيه القارئُ وحده")
         # السطرُ الذي أسقطه الكاشف: يُستنقذ إن خلا موضعُه، ولا يُستنقذ ما زاحم سطرًا ثابتًا أو جمع سطرين أو قصُر
         sure = [(100, y, 900, y + 30) for y in (100, 150, 250, 300, 350, 400)]
         lost = (100, 200, 900, 232)
