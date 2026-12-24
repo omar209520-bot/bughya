@@ -84,7 +84,7 @@ def rescue(sure: list, maybe: list) -> list:
     out = []
     for b in maybe:
         h, cy = b[3] - b[1], (b[1] + b[3]) / 2
-        if b in sure or h > 2 * tall or b[2] - b[0] < 5 * h:
+        if b in sure or h > 2 * tall or b[2] - b[0] < 3 * h:
             continue
         if any(min(b[2], s[2]) > max(b[0], s[0]) and (s[1] < cy < s[3] or b[1] < (s[1] + s[3]) / 2 < b[3]) for s in sure + out):
             continue
