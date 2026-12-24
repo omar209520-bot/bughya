@@ -19,6 +19,9 @@ CUT = 0.5            # احتمالُ المسافة الذي تُكتب عند�
 SPLIT_FROM = 0.1     # يُفصل الموصولُ عند مسافةٍ بلغ احتمالُها هذا (قيس من 0.004 إلى 0.1: ما دونه يفصل كلماتٍ صحيحة)
 JOIN_TO = 0.9        # ويُوصل المقطوعُ عند مسافةٍ لم يبلغ احتمالُها هذا
 TILT = 0.4           # ميلُ الصفحة بالدرجات الذي تُعدَّل عنده صورتُها قبل القراءة (وما دونه لم يُفد تعديلُه في ما قيس)
+SIDE = 1280          # الكاشفُ يُسقط بعضَ الأسطر المتلاصقة في صورته المعتادة (960)، فيُبحث عنها في صورةٍ أدقّ. ولا تُؤخذ منها الأسطرُ
+                     # كلُّها: قيس على 13 صفحةً مصحَّحة فزاد خطأُ الكلمات من 14.3 إلى 16.1 في المئة، لأنّ حدودَها أضيقُ ممّا تدرّب عليه القارئ
+RESCUE = 0.45        # أدنى درجةٍ يُستنقذ بها السطر في الصورة الأدقّ (وحدُّ الكاشف 0.6)
 PAD = 0.35           # هامشُ قصاصة السطر عن جانبيه، من ارتفاعه (كما في waraqa.book.analyze.line_crop)
 _ENGINE = None
 
@@ -72,6 +75,24 @@ def cuts(gaps: list, word, known) -> list:
     return ends[1:-1]
 
 
+def rescue(sure: list, maybe: list) -> list:
+    """ما وُجد في الصورة الأدقّ (maybe) ولم يُوجد في المعتادة (sure): ما كان في هيئة سطرٍ معتادِ الارتفاع، ولا يزاحم سطرًا ثابتًا.
+    ويُمدّ ارتفاعُه إلى ارتفاع أسطر الصفحة، فتكون قصاصتُه كقصاصاتها."""
+    if len(sure) < 5:
+        return []
+    tall = sorted(b[3] - b[1] for b in sure)[len(sure) // 2]
+    out = []
+    for b in maybe:
+        h, cy = b[3] - b[1], (b[1] + b[3]) / 2
+        if b in sure or h > 2 * tall or b[2] - b[0] < 5 * h:
+            continue
+        if any(min(b[2], s[2]) > max(b[0], s[0]) and (s[1] < cy < s[3] or b[1] < (s[1] + s[3]) / 2 < b[3]) for s in sure + out):
+            continue
+        d = max(0.0, tall - h) / 2
+        out.append((b[0], b[1] - d, b[2], b[3] + d))
+    return out
+
+
 class _Waraqa:
     ok, reason, name, word_order_check, max_side = True, "", "ورقة", False, None
     key = "waraqa"           # اسمُه لعمليّات القراءة المتوازية (readers/parallel.py)
@@ -103,20 +124,35 @@ class _Waraqa:
             prev = k
         return out, (sum(conf) / len(conf) if conf else 0.0)
 
-    def _tilt(self, gray) -> float:
-        """ميلُ أسطر الصفحة بالدرجات: وسيطُ ميل الأسطر الطويلة. والسطرُ المائل يدخل في قصاصته بعضُ جاريه فيفسد كلُّه."""
-        import math
+    def _map(self, gray, side=None):
+        """خريطةُ الكاشف: احتمالُ أن تكون كلُّ نقطةٍ من الصفحة في سطر."""
         from readers.waraqa_lib import text_lines as tl
         f = self.finder
-        prob = f.session.run(None, {f.input_name: tl.preprocess(gray, f.settings.long_side)})[0][0, 0]
+        return f.session.run(None, {f.input_name: tl.preprocess(gray, side or f.settings.long_side)})[0][0, 0]
+
+    def _quads(self, prob, gray, least=None) -> list:
+        from dataclasses import replace
+        from readers.waraqa_lib import text_lines as tl
+        s = self.finder.settings
+        return tl.boxes_from_map(prob, gray.shape[1], gray.shape[0], replace(s, box_threshold=least) if least else s)
+
+    def _tilt(self, prob, gray) -> float:
+        """ميلُ أسطر الصفحة بالدرجات: وسيطُ ميل الأسطر الطويلة. والسطرُ المائل يدخل في قصاصته بعضُ جاريه فيفسد كلُّه."""
+        import math
         found = []
-        for q in tl.boxes_from_map(prob, gray.shape[1], gray.shape[0], f.settings):
+        for q in self._quads(prob, gray):
             (ax, ay), (bx, by), (cx, cy) = (map(float, p) for p in q[:3])
             if math.hypot(bx - ax, by - ay) > 5 * math.hypot(cx - bx, cy - by):
                 found.append(math.degrees(math.atan2(by - ay, bx - ax)))
         found.sort()
         a = found[len(found) // 2] if len(found) > 4 else 0.0
         return a if TILT <= abs(a) <= 10 else 0.0
+
+    def _lines(self, prob, gray) -> list:
+        """مواضعُ الأسطر: ما وجده الكاشف، وما أسقطه فاستُنقذ من صورةٍ أدقّ."""
+        box = lambda q: (float(q[:, 0].min()), float(q[:, 1].min()), float(q[:, 0].max()), float(q[:, 1].max()))
+        sure = [box(q) for q in self._quads(prob, gray)]
+        return sure + rescue(sure, [box(q) for q in self._quads(self._map(gray, SIDE), gray, RESCUE)])
 
     def recognize(self, png: bytes):
         import cv2
@@ -127,11 +163,13 @@ class _Waraqa:
         known = lexicon.known if lexicon.ready() else None
         gray = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
         H, W = gray.shape
-        back, a = None, self._tilt(gray)
+        prob = self._map(gray)
+        back, a = None, self._tilt(prob, gray)
         if a:
             turn = cv2.getRotationMatrix2D((W / 2, H / 2), a, 1.0)
             gray = cv2.warpAffine(gray, turn, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
             back = cv2.invertAffineTransform(turn)
+            prob = self._map(gray)
 
         def rect(x0, y0, x1, y1) -> dict:
             """الموضعُ في الصورة الأصل: يُردّ مركزُه إلى مكانه قبل التعديل، ويبقى طولُه وعرضُه."""
@@ -142,7 +180,7 @@ class _Waraqa:
                 x1, y1 = min(float(W), x0 + w), min(float(H), y0 + h)
             return {"x": float(x0 / W), "y": float(y0 / H), "w": float(max(0.0, x1 - x0) / W), "h": float(max(0.0, y1 - y0) / H)}
 
-        boxes, out = self.finder.detect(gray), []
+        boxes, out = self._lines(prob, gray), []
         for b in boxes:
             crop = line_crop(gray, b, neighbors=boxes)
             if not crop.size:
