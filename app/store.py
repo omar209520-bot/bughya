@@ -78,7 +78,7 @@ def _migrate(con) -> None:
                       ("btype", "TEXT"), ("btype_auto", "TEXT"),
                       ("reader", "TEXT"), ("read_by", "TEXT"),
                       ("dup_of", "INTEGER")],
-            "pages": [("vol", "INTEGER"), ("catch", "TEXT")]}
+            "pages": [("vol", "INTEGER"), ("catch", "TEXT"), ("read2", "TEXT")]}
     for table, cols in want.items():
         have = {r[1] for r in con.execute("PRAGMA table_info(%s)" % table)}
         for name, typ in cols:

@@ -162,6 +162,72 @@ def main() -> int:
                and tashih.PATH.parent == common.DATA,
                "تصحيحُ الكلمة يُحفظ منفصلًا ولا يمسّ نصَّ الكتاب، والبوّابةُ تقابل به",
                "%s %s %s %s %s" % (r1, bad, flat[k], with_fix, without))
+
+        # الفوائد: ملفٌّ مستقلّ، بعزوها وحكمها، ولا يتغيّر نقلُها بعد الحفظ
+        import fawaid
+        import nuskha
+        f1 = fawaid.save({"b": bk["id"], "n": 1, "text": " ".join(ws_[:4]), "layer": "متن", "cite": "«كتاب» ص١", "unit": "صفحة",
+                          "printed": "1", "color": "c", "note": "تعليقٌ للتجربة", "topic": " باب  الطهارة "})
+        fid = (f1.get("item") or {}).get("id")
+        fawaid.save({"id": fid, "color": "d", "text": "نصٌّ آخر"})
+        fawaid.names({"topic": "باب الطهارة", "to": "الطهارة", "colors": {"d": "مراجعة"}})
+        v = fawaid.view()
+        it = v["items"][0]
+        out_dir, musawwada.out_path = musawwada.out_path, lambda name, ext, prefix="": TMP / (prefix + name + ext)
+        try:
+            dx = fawaid.docx({"ids": [fid]})
+        finally:
+            musawwada.out_path = out_dir
+        with zipfile.ZipFile(dx["path"]) as z:
+            dxt = z.read("word/document.xml").decode("utf-8")
+        gone = fawaid.remove({"id": fid})
+        empty = not fawaid.load()["items"]
+        fawaid.restore({"item": gone["item"]})
+        report(it["verdict"].startswith("مطابق") and it["color"] == "d" and it["text"] == " ".join(ws_[:4]) and it["b"] == bk["id"]
+               and it["topic"] == "الطهارة" and v["topics"] == ["الطهارة"] and v["colors"]["d"] == "مراجعة"
+               and "تعليقٌ للتجربة" in dxt and it["text"] in dxt and empty and fawaid.load()["items"] and fawaid.pages_of(it["fp"]) == {1}
+               and any(rel == "fawaid.json" for _, rel in nuskha.files()),
+               "الفائدةُ تُحفظ بعزوها ولونها وموضوعها، وتُصدَّر وتُحذف وتُستعاد، وتدخل النسخةَ الاحتياطيّة", str(it))
+
+        # المراجعةُ بـ«ورقة»: تُبدَّل الصفحةُ إن كانت القراءةُ الثانية أرجح، وتبقى إن كانت أسوأ أو كان للباحث فيها عمل
+        import murajaa
+        import readers
+        import readers.ocr
+        GOOD, BAD = SENT + " وقال المصنف في الباب الثاني", "فال المولف فى ناب الطهاره ان المآ طهور لا ينحسه شى وفال المصتف فى الياب التاني"
+        con5 = store.connect()
+        rid = con5.execute("INSERT INTO books(path, kind, unit, state, fingerprint, pages) VALUES ('x.pdf', 'pdf', 'صفحة', 'done', 'fpx', 4)").lastrowid
+        for n, t in enumerate((BAD, GOOD, BAD, GOOD), 1):
+            store.add_page(con5, rid, n, None, "ocr", None, "", t, "")
+        con5.commit()
+        d = fawaid.load()
+        d["items"].append({"id": "z", "fp": "fpx", "n": 3, "text": "س"})
+        common.write_json(fawaid.FILE, d)
+        second = [GOOD, BAD, GOOD, " ".join(GOOD.split()[:6])]          # الرابعةُ سقط منها كلام
+
+        class Fake:
+            ok, reason = True, ""
+            def read(self, i):
+                return readers.make_page(i + 1, body=second[i], method="ocr")
+            def close(self):
+                pass
+        keep_ = readers.open_book, readers.ocr.engine
+        readers.open_book, readers.ocr.engine = (lambda path, ocr=None: Fake()), (lambda name=None: Fake())
+        try:
+            stopped = murajaa.work(con5, lambda: True)
+            seen = murajaa.work(con5, lambda: False)
+        finally:
+            readers.open_book, readers.ocr.engine = keep_
+        got = [(r["body"], r["read2"]) for r in con5.execute("SELECT body, read2 FROM pages WHERE book_id = ? ORDER BY n", (rid,))]
+        report(stopped == 0 and seen == 4 and got == [(GOOD, "waraqa"), (GOOD, "keep"), (BAD, "keep"), (GOOD, "keep")] and not murajaa.enabled(),
+               "مراجعةُ «ورقة» تبدّل الأضعفَ وحده، ولا تمسّ صفحةً فيها فائدة، وهي مطفأةٌ حتّى تُفعَّل", "%s %s %s" % (stopped, seen, [g[1] for g in got]))
+        store.delete_book_pages(con5, rid)
+        con5.execute("DELETE FROM books WHERE id = ?", (rid,))
+        con5.commit()
+        con5.close()
+        common.write_json(fawaid.FILE, {})
+        ok_ = wajiha._stand({"b": bk["id"], "n": 7}).get("ok") and next(x for x in wajiha.api_books({}) if x["id"] == bk["id"])["stand"] == 7
+        wajiha._stand({"b": bk["id"], "n": 1})
+        report(ok_ and not wajiha._stand(), "موضعُ الوقوف يُحفظ لكلّ كتابٍ ويُنسى بالرجوع إلى أوّله")
         lexicon.PAIRS.unlink()
         m = lexicon.marks("فال الله سبحانه ززززز".split())
         report(m == [0, 0, 0, 1] and not lexicon.doubt("فال", None, "الله"),
