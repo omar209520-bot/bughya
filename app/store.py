@@ -143,6 +143,13 @@ def delete_book_pages(con, book_id: int) -> None:
     con.execute("DELETE FROM toc WHERE book_id = ?", (book_id,))
 
 
+def set_text(con, page_id: int, old: tuple, new: tuple) -> None:
+    """يبدّل متنَ صفحةٍ وحاشيتَها في المخزن وجدول البحث معًا."""
+    _fts_delete(con, page_id, *old)
+    con.execute("UPDATE pages SET body = ?, foot = ? WHERE id = ?", (*new, page_id))
+    con.executemany("INSERT INTO fts(rowid, norm, rasm) VALUES (?, ?, ?)", list(_fts_rows(page_id, *new)))
+
+
 def rebuild_fts(con) -> int:
     """يعيد بناء جدول البحث كلِّه من النصوص المحفوظة (بعد تغيّر طريقة التطبيع)."""
     con.execute("DROP TABLE IF EXISTS fts")

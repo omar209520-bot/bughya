@@ -89,6 +89,29 @@ def meaningless(name: str) -> bool:
     return not any("؀" <= c <= "ۿ" for c in letters) or len(letters) < 3
 
 
+PLAIN_FOLDERS = {"كتبي", "كتب", "الكتب", "التنزيلات", "المستندات", "سطح المكتب", "مكتبتي", "المكتبة", "جديد", "مجلد جديد",
+                 "بي دي اف", "مصورات", "مخطوطات"}
+
+
+def folder_title(p: pathlib.Path):
+    """(العنوان، الجزء) من اسم المجلّد لكتابٍ أسماءُ ملفّاته أرقام («01.pdf»، «02.pdf») — أو None.
+    يُحذف من الاسم رمزُ التحميل اللاتينيّ في أوّله وعددُ الأجزاء في آخره، ويُوقف عند المحقّق والناشر («- ت فلان- الدار»)."""
+    import arabic
+    m = re.match(r"^\D{0,6}?([0-9٠-٩]{1,3})\D{0,3}$", p.stem)
+    if not meaningless(p.stem):
+        return None
+    t = clean_stem(p.parent.name)
+    t = re.sub(r"^[A-Za-z0-9 ._-]+(?=[\u0600-\u06FF])", "", t)
+    t = re.split(r"\s*[-–—(\[]\s*(?:ت|ط|تح|تحقيق|دراسة وتحقيق|طبعة|الناشر)\s*[.:]?\s", t)[0]
+    t = re.sub(r"[\s\-–—()\[\]]*(?:[0-9٠-٩]+\s*[-–—]\s*[0-9٠-٩]+|(?:كامل|كاملا|كاملًا))[\s()\[\]]*$", "", t).strip(" -_.،")
+    plain = {arabic.normalize(x) for x in PLAIN_FOLDERS}
+    if meaningless(t) or len(t.split()) < 2 or arabic.normalize(t) in plain:
+        return None
+    vol = parse_volume(p.stem)
+    v = vol[1] if vol else int(m.group(1)) if m else None
+    return t, v if v and v < 200 else None
+
+
 def title_key(title: str, volume) -> tuple:
     """مفتاحُ المقابلة بين عناوين الكتب: العنوانُ مطبَّعًا مع جزئه، فلا يُظنّ الجزءُ الأوّل والثاني كتابًا واحدًا."""
     import arabic
@@ -196,6 +219,12 @@ def sync(con) -> dict:
             con.execute("UPDATE books SET state=? WHERE id=?",
                         ("done" if row["done_pages"] and row["done_pages"] >= (row["pages"] or 0) else "pending",
                          row["id"]))
+    # كتبٌ سُجّلت بإصدارٍ أقدم وعنوانُها رقمُ ملفّها («01»): تُسمّى من مجلّدها، ولا يُمسّ ما سمّاه المستخدم
+    for r in con.execute("SELECT id, path, title, volume FROM books WHERE title_source = 'filename' AND state != 'missing'").fetchall():
+        named = folder_title(pathlib.Path(r["path"])) if meaningless(r["title"] or "") else None
+        if named:
+            con.execute("UPDATE books SET title=?, title_source='folder', series=?, volume=COALESCE(volume, ?), updated=? WHERE id=?",
+                        (named[0], named[0] if named[1] else None, named[1], common.now(), r["id"]))
     # ذهب أصلُ النسخة المكرَّرة (حُذف أو أُخرج): تُرفع هي مكانَه وتُقرأ
     for r in con.execute("SELECT id, dup_of FROM books WHERE state = 'duplicate'").fetchall():
         orig = con.execute("SELECT state FROM books WHERE id = ?", (r["dup_of"],)).fetchone() if r["dup_of"] else None
@@ -213,7 +242,10 @@ def add_book(con, src, p: pathlib.Path, st, fp: str, twin=None, by_title: dict =
     kind = KINDS.get(ext)
     stem = p.stem
     vol = parse_volume(stem)
-    title = clean_stem(vol[0]) if vol and vol[0] else clean_stem(stem)
+    title, tsource = clean_stem(vol[0]) if vol and vol[0] else clean_stem(stem), "filename"
+    named = folder_title(p)
+    if named:
+        title, tsource, vol = named[0], "folder", (named[0], named[1]) if named[1] else None
     state, error, scanned, hints = "pending", None, 0, {}
     if kind is None:
         state, error = "unsupported", UNSUPPORTED_HINT.get(ext, "صيغةٌ لا تُقرأ هنا")
@@ -228,7 +260,7 @@ def add_book(con, src, p: pathlib.Path, st, fp: str, twin=None, by_title: dict =
             hints["similar"] = "يشبه عنوانُه «%s» عندك؛ فانظر: أهما كتابٌ واحد؟" % other
     con.execute("INSERT INTO books(path, source, kind, size, mtime, fingerprint, title, title_source, series, volume, "
                 "state, error, scanned_guess, hints, dup_of, added, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (str(p), str(src), kind or ext.lstrip("."), st.st_size, st.st_mtime, fp, title, "filename",
+                (str(p), str(src), kind or ext.lstrip("."), st.st_size, st.st_mtime, fp, title, tsource,
                  clean_stem(vol[0]) if vol else None, vol[1] if vol else None, state, error, scanned,
                  json.dumps(hints, ensure_ascii=False) if hints else None, twin["id"] if twin else None,
                  common.now(), common.now()))
@@ -239,23 +271,77 @@ def add_book(con, src, p: pathlib.Path, st, fp: str, twin=None, by_title: dict =
 
 # ───────────────────────── القراءة ─────────────────────────
 
+FILL_GAP = 40        # أطولُ ما يُملأ بين رقمين مقروءين
+
+
 def fix_printed(con, book_id: int) -> int:
     """الرقمُ المطبوع: يُعتمد ما وافق الإزاحةَ الغالبة بين رقم الملفّ ورقم الطبعة، ويُصحَّح ما قُرئت زخرفتُه أرقامًا زائدة
-    («١٧٠٠» لـ١٧٠، كما في أداة الإضافة)، ويُسقط ما خالفها (سنةٌ في ذيل الصفحة ونحوُها) فيُعزى إلى صفحة الملفّ وحدها."""
-    rows = con.execute("SELECT id, n, printed FROM pages WHERE book_id = ? AND printed IS NOT NULL", (book_id,)).fetchall()
-    vals = [(r["id"], r["n"], int(r["printed"])) for r in rows if str(r["printed"]).isdigit()]
+    («١٧٠٠» لـ١٧٠، كما في أداة الإضافة)، ويُسقط ما خالفها (سنةٌ في ذيل الصفحة ونحوُها) فيُعزى إلى صفحة الملفّ وحدها.
+    ثمّ يُملأ ما لم يُقرأ رقمُه بين صفحتين قُرئ رقماهما: إن كان بين الرقمين من العدد ما بين الصفحتين، فلا احتمالَ لغيره."""
+    rows = con.execute("SELECT id, n, printed FROM pages WHERE book_id = ? ORDER BY n", (book_id,)).fetchall()
+    vals = [(r["id"], r["n"], int(r["printed"])) for r in rows if str(r["printed"] or "").isdigit()]
     if len(vals) >= 5:
         offs = {}
         for _, n, pr in vals:
             offs[pr - n] = offs.get(pr - n, 0) + 1
         d, c = max(offs.items(), key=lambda kv: kv[1])
         if c / len(vals) >= 0.6:
+            good = {}
             for pid, n, pr in vals:
                 want = n + d
                 if pr != want:
                     fixed = want if (want > 0 and str(pr).startswith(str(want))) else None
                     con.execute("UPDATE pages SET printed = ? WHERE id = ?", (None if fixed is None else str(fixed), pid))
+                    if fixed is None:
+                        continue
+                good[n] = want
+            ends = sorted(good)
+            empty = {r["n"]: r["id"] for r in rows if r["n"] not in good}
+            for a, b in zip(ends, ends[1:]):
+                if b - a <= FILL_GAP:
+                    con.executemany("UPDATE pages SET printed = ? WHERE id = ?",
+                                    [(str(n + d), empty[n]) for n in range(a + 1, b) if n in empty])
     return con.execute("SELECT COUNT(*) FROM pages WHERE book_id = ? AND printed IS NOT NULL", (book_id,)).fetchone()[0]
+
+
+REPAIR = "2"
+
+
+def repair(con) -> int:
+    """مرّةً واحدةً بعد التحديث، بلا إعادة قراءة: كانت إحالاتُ الجزء والصفحة في الصفحات المقروءة آليًّا تفقد شرطتَها («(٤٣٣)١»)،
+    فيُعاد بناءُ النصّ من الأسطر الخام المحفوظة؛ ولا تُمسّ صفحةٌ لا يطابق نصُّها ما تبنيه الطريقةُ القديمة. ثمّ تُملأ الأرقامُ المطبوعة.
+    يُستأنف من حيث وقف إن أُوقف."""
+    from readers import layout
+    if store.meta(con, "repair") == REPAIR:
+        return 0
+    last, n = int(store.meta(con, "repair_at") or 0), 0
+    top = con.execute("SELECT COALESCE(MAX(id), 0) FROM pages").fetchone()[0]
+    t = time.time()
+    while last < top:
+        rows = con.execute("SELECT id, body, foot, boxes FROM pages WHERE id > ? AND method = 'ocr' AND boxes IS NOT NULL "
+                           "ORDER BY id LIMIT 200", (last,)).fetchall()
+        if not rows:
+            break
+        for r in rows:
+            boxes, old = store.boxes_of(r), (r["body"] or "", r["foot"] or "")
+            new = layout.ocr_text(boxes)
+            if new != old and layout.ocr_text(boxes, False) == old:
+                store.set_text(con, r["id"], old, new)
+                n += 1
+        last = rows[-1]["id"]
+        store.set_meta(con, "repair_at", last)
+        con.commit()
+        if time.time() - t > 2:
+            t = time.time()
+            progress(current_title="إصلاحُ أرقام الجزء والصفحة فيما قُرئ من قبل", current_page=last, current_pages=top, current_method="بلا إعادة قراءة")
+        if STOP.exists():
+            return n
+    for b in con.execute("SELECT id FROM books WHERE unit = 'صفحة' AND state = 'done'").fetchall():
+        con.execute("UPDATE books SET printed_pages = ? WHERE id = ?", (fix_printed(con, b["id"]), b["id"]))
+    store.set_meta(con, "repair", REPAIR)
+    con.commit()
+    log("أُصلحت إحالاتُ الجزء والصفحة في %d صفحة." % n)
+    return n
 
 
 def progress(**kw) -> None:
@@ -487,6 +573,7 @@ def cmd_update(args) -> int:
                 continue
             read_book(con, b, ocr)
             progress(**counts(con))
+        repair(con)
         try:                      # قاموسُ الكلمات المعروفة من الكتب النصّيّة السليمة (لتعليم المشكوك فيه)
             import lexicon
             lexicon.build(con)
@@ -587,7 +674,7 @@ def cmd_book(args) -> int:
         return 0
     print("الكتاب [%s]: %s%s" % (ar(b["id"]), store.title_of(b), (" ج" + ar(b["volume"])) if b["volume"] else ""))
     print("  الملفّ: %s" % b["path"])
-    src = {"filename": "من اسم الملفّ", "metadata": "من بيانات الملفّ", "user": "سجّله المستخدم"}.get(b["title_source"], "")
+    src = {"filename": "من اسم الملفّ", "folder": "من اسم المجلّد", "metadata": "من بيانات الملفّ", "user": "سجّله المستخدم"}.get(b["title_source"], "")
     print("  مصدرُ العنوان: %s" % src)
     for k, lab in (("author", "المؤلّف"), ("death", "الوفاة"), ("fann", "الفنّ"), ("notes", "ملاحظات")):
         if b[k]:

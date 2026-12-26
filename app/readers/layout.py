@@ -16,7 +16,17 @@ _FOOT_MARK = re.compile(r"^\s*[(\[{<]?\s*[0-9٠-٩]{1,3}\s*[)\]}>]?\s*[-–—.:
 # أرقامُ الحواشي كما تقرؤها القراءةُ الآليّة («<٦-» و«)٣(»)؛ من tahyia.py
 _JUNK = r"\(\)<>\-\+&@'\\$%!\^;,\*~\?/#_\|\[\]{}\"=:"
 _OCR_MARK = re.compile(rf"[{_JUNK}]*([٠-٩]{{1,3}})[{_JUNK}]+|[{_JUNK}]+([٠-٩]{{1,3}})(?=[\s\u0600-\u06FF]|$)")
-_OCR_FOOT = re.compile(rf"^[{_JUNK}\s]{{0,4}}([٠-٩]{{1,3}})(?:[{_JUNK}\s]{{0,3}}([٠-٩]{{1,3}}))?[{_JUNK}]{{1,4}}\s")
+_OCR_FOOT = re.compile(rf"^(?![٠-٩]{{1,4}}\s?/\s?[٠-٩])[{_JUNK}\s]{{0,4}}([٠-٩]{{1,3}})(?:[{_JUNK}\s]{{0,3}}([٠-٩]{{1,3}}))?[{_JUNK}]{{1,4}}\s")
+_OCR_FOOT_OLD = re.compile(_OCR_FOOT.pattern.replace(r"(?![٠-٩]{1,4}\s?/\s?[٠-٩])", ""))
+# الإحالاتُ («٩/ ١٣٢» و«ص١٨٥-١٨٦»): شرطتُها ومدّتُها منها، لا قوسُ رقمِ حاشية، وكذا الأعدادُ المتّصلةُ بها بفاصلة.
+# والقارئُ الآليّ يكتب ما لا مسافةَ فيه بترتيبه على الورق من اليسار («٤٣٣/١» وهي ج١ ص٤٣٣)، وما فيه مسافةٌ بترتيب قراءته («٩/ ١٣٢»):
+# فيُردّ الأوّلُ إلى الجزء فالصفحة، ومعه علامةُ اتّجاهٍ خفيّة (RLM) تعرضه كما طُبع ولا تزيد كلمةً على كلمات الصفحة
+_N = "[٠-٩]{1,4}"
+_REF = re.compile(rf"(?<![٠-٩/])(?:{_N}\s?/\s?{_N}\s?/\s?{_N}(?![٠-٩])|({_N})(\s?)/(\s?)({_N})(?!\s?/\s?[٠-٩])|(?<![\u0621-\u064A])ص\s?{_N}(?![٠-٩])|{_N}\s?[-–ـ]\s?{_N}(?![٠-٩]))"
+                  rf"(?:\s?[-–ـ،]\s?{_N}(?![٠-٩]|\s?/))*")
+_HIDE = {0x0660 + i: 0xE660 + i for i in range(10)}
+_HIDE.update({ord("/"): 0xE62F, ord("-"): 0xE62D})
+_SHOW = {v: k for k, v in _HIDE.items()}
 _PAREN_NUM = re.compile(r"^\W{0,2}[()][0-9٠-٩]{1,3}[()]")     # «(١)» أو «)١(» كما تقرؤها القراءةُ الآليّة
 _LEAD_NUM = re.compile(r"^\W{0,3}[0-9٠-٩؟]{1,3}\s*[-–—.:،)]")
 _OCR_QUOTE = re.compile(r"\(([^()«»\n]{1,60})»")
@@ -332,22 +342,36 @@ def _body_size(lines: list) -> float:
     return pairs[-1][0] if pairs else 0
 
 
-def clean_ocr(t: str) -> str:
+def _keep_ref(m) -> str:
+    a, s1, s2, b = m.group(1), m.group(2), m.group(3), m.group(4)
+    t = m.group()
+    # ما طُبع بالعكس («١/٤٣٣» من اليسار، كما ترصفه برامجُ الصفّ الحديثة) يُترك: لا جزءَ رقمُه ٤٣٣
+    if a and not s1 and not s2 and not (int(b) > 40 and int(b) > int(a)):
+        t = b + "/\u200f" + a + t[m.end(4) - m.start():]
+    return t.translate(_HIDE)
+
+
+def clean_ocr(t: str, refs: bool = True) -> str:
+    """refs=False: كما كانت قبل حفظ الإحالات (يحتاجه إصلاحُ ما قُرئ بها: maktaba.fix_refs)."""
     def rep(m):
         return "(%s)" % (m.group(1) or m.group(2))
+    if refs:
+        t = _REF.sub(_keep_ref, t)
     t = _OCR_MARK.sub(rep, t)
+    if refs:
+        t = t.translate(_SHOW)
     t = _OCR_QUOTE.sub(r"«\1»", t)
     t = _OCR_OPEN.sub(r"\1«", t)
     t = re.sub(r"«[!#&/?.']+", "«", t)
     return re.sub(r"\s+", " ", t).strip()
 
 
-def clean_ocr_foot(t: str) -> str:
-    m = _OCR_FOOT.match(t)
+def clean_ocr_foot(t: str, refs: bool = True) -> str:
+    m = (_OCR_FOOT if refs else _OCR_FOOT_OLD).match(t)
     if not m:
-        return clean_ocr(t)
+        return clean_ocr(t, refs)
     a, b = m.group(1), m.group(2)
-    return ("(%s-%s)" % (a, b) if b else "(%s)" % a) + " " + clean_ocr(t[m.end():])
+    return ("(%s-%s)" % (a, b) if b else "(%s)" % a) + " " + clean_ocr(t[m.end():], refs)
 
 
 _ARABIC = __import__("re").compile("[\u0621-\u064a]")
@@ -471,3 +495,20 @@ def split_page(lines: list, ocr: bool = False, rules: list = None, cols: list = 
     boxes = [_box(l, layer[i]) for i, l in enumerate(lines)]
     return {"head": " ".join(head), "body": "\n".join(body), "foot": "\n".join(foot), "printed": printed,
             "boxes": boxes, "catch": catch}
+
+
+def ocr_text(boxes: list, refs: bool = True) -> tuple:
+    """(المتن، الحاشية) لصفحةٍ مقروءةٍ آليًّا من أسطرها الخام المحفوظة، كما يبنيهما split_page: لإصلاح ما قُرئ بلا إعادة قراءة."""
+    body = [clean_ocr(b["t"], refs) for b in boxes if b.get("l") == "b"]
+    foot, side = [], []
+    for b in boxes:
+        if b.get("l") != "f":
+            continue
+        t = b["t"]
+        if b.get("m"):
+            side.append(clean_ocr(t, refs))
+        elif (_OCR_FOOT if refs else _OCR_FOOT_OLD).match(t) or _FOOT_MARK.match(t) or not foot:
+            foot.append(clean_ocr_foot(t, refs))
+        else:
+            foot[-1] += " " + clean_ocr(t, refs)
+    return "\n".join(body), "\n".join(t for t in ("\n".join(foot), "\n".join(side)) if t)

@@ -251,6 +251,34 @@ def main() -> int:
         x = TMP / "t.xlsx"
         tadqiq.to_xlsx(res["items"], x, "فصل.docx", res["coverage"])
         report(x.is_file() and x.stat().st_size > 1000, "تصديرُ نتيجة التدقيق إلى إكسل")
+        # الجزءُ والصفحة في الحواشي المقروءة آليًّا، وأرقامُ الحواشي كما كانت
+        flat = lambda t: layout.clean_ocr_foot(t).replace("\u200f", "")
+        want = {"انظر: المنهاج ٤٣٣/١. وله ٩/ ١٣٢": "انظر: المنهاج ١/٤٣٣. وله ٩/ ١٣٢", "الفتاوى ٤٠/٣ - ٤٧، ٨٧/٩": "الفتاوى ٣/٤٠ - ٤٧، ٩/٨٧",
+                "الدرء (٢٨/٥-٣٠).": "الدرء (٥/٢٨-٣٠).", "له ص١٨٥-١٨٦": "له ص١٨٥-١٨٦", "الفتاوى ١/٤٣٣": "الفتاوى ١/٤٣٣",
+                "كما قال فلان<٦-": "كما قال فلان(٦)", ")٣( انظر كذا": "(٣) انظر كذا", "سنة ١٤٢٠/٥/٣": "سنة ١٤٢٠/٥/٣"}
+        got = {k: flat(k) for k in want}
+        report(got == want, "الجزءُ والصفحة في الحاشية المقروءة آليًّا بترتيبهما", str([v for k, v in got.items() if v != want[k]]))
+        P = pathlib.Path
+        named = maktaba.folder_title(P("Aq12 منهاج السنة النبوية- ت فلان- دار- 1-3/02.pdf"))
+        report(named == ("منهاج السنة النبوية", 2) and maktaba.folder_title(P("كتبي/01.pdf")) is None
+               and maktaba.folder_title(P("منهاج السنة/الرد.pdf")) is None, "عنوانُ الكتاب من مجلّده إن كان اسمُ ملفّه رقمًا", str(named))
+        con4 = store.connect()
+        rid = con4.execute("INSERT INTO books(path, title, unit, state) VALUES ('أرقام', 'أرقام', 'صفحة', 'done')").lastrowid
+        line = {"t": "انظر: المنهاج ٤٣٣/١", "l": "f"}
+        for n, pr in enumerate([None, 12, None, None, 15, 16, 1400, 18, 19, None], 1):
+            store.add_page(con4, rid, n, pr, "ocr", None, "", "", layout.ocr_text([line], False)[1], [line])
+        maktaba.fix_printed(con4, rid)
+        got = [r[0] for r in con4.execute("SELECT printed FROM pages WHERE book_id=? ORDER BY n", (rid,))]
+        report(got == [None, "12", "13", "14", "15", "16", "17", "18", "19", None], "الرقمُ المطبوع يُملأ بين رقمين متّفقين", str(got))
+        con4.execute("DELETE FROM meta WHERE key LIKE 'repair%'")
+        n = maktaba.repair(con4)
+        foot = store.page(con4, rid, 3)["foot"].replace("\u200f", "")
+        report(n == 10 and foot == "انظر: المنهاج ١/٤٣٣" and maktaba.repair(con4) == 0, "ما قُرئ من قبل تُصلح إحالاتُه بلا إعادة قراءة", "%s %s" % (n, foot))
+        store.delete_book_pages(con4, rid)
+        con4.execute("DELETE FROM books WHERE id=?", (rid,))
+        con4.commit()
+        con4.close()
+
         # قارئُ «ورقة»: فصلُ الموصول ووصلُ المقطوع بشرطي التردّد والقاموس، بلا تبديل حرف
         from readers import waraqa_ocr
         line, lex = "الخبركرفيعوالاسم", {"الخبر", "كرفيع", "والاسم", "كتاب"}
