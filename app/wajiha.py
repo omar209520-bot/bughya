@@ -600,6 +600,7 @@ def api_progress(q: dict) -> dict:
             "waiting": [r["title"] for r in queue[:5]], "waiting_n": len(queue),
             "running": live, "scanned_unread": scanned, "errors": errors,
             "sources": [str(x) for x in common.sources() if str(x) != str(common.BOOKS)],
+            "task": pr.get("task") if live else None,
             "current_title": pr.get("current_title") if live else None,
             "current_page": pr.get("current_page") if live else None,
             "current_pages": pr.get("current_pages") if live else None,
@@ -2970,7 +2971,7 @@ async function pollProgress(){
   PG=r;const bar=$('#progbar');
   if(r.running){const pct=r.current_pages?Math.min(100,Math.round(100*(r.current_page||0)/r.current_pages)):0;
     bar.style.display='block';
-    bar.innerHTML='<b>كتبُك تُقرأ الآن</b> — قُرئ '+AR(r.books_done)+' من '+AR(r.books_total)+' كتابًا'+(r.current_title?'<br>الكتابُ الجاري: «'+esc(r.current_title)+'» — '+AR(r.current_page||0)+' من '+AR(r.current_pages||0)+(r.current_method?' ('+esc(r.current_method)+')':''):'')+
+    bar.innerHTML=r.task?'<b>'+esc(r.task)+'</b><div class="prog"><i style="width:'+pct+'%"></i></div><span style="font-size:14px">يمكنك البحثُ الآن، ولك أن توقفه من «حال المكتبة» فيُكمل في التحديث التالي.</span>':'<b>كتبُك تُقرأ الآن</b> — قُرئ '+AR(r.books_done)+' من '+AR(r.books_total)+' كتابًا'+(r.current_title?'<br>الكتابُ الجاري: «'+esc(r.current_title)+'» — '+AR(r.current_page||0)+' من '+AR(r.current_pages||0)+(r.current_method?' ('+esc(r.current_method)+')':''):'')+
      (r.waiting_n?'<br>في الانتظار: '+(r.waiting_n===1?'كتابٌ واحد':r.waiting_n===2?'كتابان':AR(r.waiting_n)+(r.waiting_n<=10?' كتب':' كتابًا'))+' — '+r.waiting.map(t=>'«'+esc(t)+'»').join('، ')+(r.waiting_n>r.waiting.length?' وغيرها':''):'')+
      '<div class="prog"><i style="width:'+pct+'%"></i></div><span style="font-size:14px">يمكنك البحثُ فيما قُرئ ريثما تكتمل القراءة.</span>';
     api('/api/coverage').then(c=>{if(!c.error)setCov(c)});

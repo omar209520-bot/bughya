@@ -333,7 +333,7 @@ def repair(con) -> int:
         con.commit()
         if time.time() - t > 2:
             t = time.time()
-            progress(current_title="إصلاحُ أرقام الجزء والصفحة فيما قُرئ من قبل", current_page=last, current_pages=top, current_method="بلا إعادة قراءة")
+            progress(task="تُصلَح أرقامُ الجزء والصفحة في كتبك المقروءة، بلا إعادة قراءة", current_title=None, current_page=last, current_pages=top)
         if STOP.exists():
             return n
     for b in con.execute("SELECT id FROM books WHERE unit = 'صفحة' AND state = 'done'").fetchall():
@@ -416,7 +416,7 @@ def read_book(con, b, ocr, defer: bool = False):
         ocr_n = 0 if fresh else (b["ocr_pages"] or 0)
         weak_n = 0 if fresh else (b["weak_pages"] or 0)
         last_commit = last_prog = time.time()
-        progress(current_id=b["id"], current_title=title, current_page=done, current_pages=book.total)
+        progress(task=None, current_id=b["id"], current_title=title, current_page=done, current_pages=book.total)
         for pg in book.pages(done + 1):
             store.add_page(con, b["id"], pg["n"], pg["printed"], pg["method"], pg["conf"], pg["head"], pg["body"],
                            pg["foot"], pg["boxes"], pg.get("vol"), pg.get("catch"))
@@ -576,11 +576,13 @@ def cmd_update(args) -> int:
         repair(con)
         try:                      # قاموسُ الكلمات المعروفة من الكتب النصّيّة السليمة (لتعليم المشكوك فيه)
             import lexicon
-            lexicon.build(con)
+            if not STOP.exists():
+                progress(task="يُجهَّز قاموسُ الكلمات من كتبك", current_title=None, current_page=None, current_pages=None)
+                lexicon.build(con, STOP.exists)
         except Exception as e:
             log("تعذّر بناءُ القاموس: %r" % e)
         c = counts(con)
-        progress(state="stopped" if STOP.exists() else "done", current_title=None, current_page=None,
+        progress(state="stopped" if STOP.exists() else "done", task=None, current_title=None, current_page=None,
                  current_pages=None, **c)
         print("✓ قُرئ %s من %s. %s" % (ar(c["books_done"]), count_word(c["books_total"], "كتابٍ واحد", "كتابين",
                                                                          "كتب", "كتابًا"),

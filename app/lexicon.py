@@ -141,8 +141,9 @@ def _pairs():
     return _pcache[0] or None
 
 
-def build(con) -> int:
-    """يبني القاموس من صفحات نصّ الملفّ في الكتب التي لم يُعلَّم نصُّ ملفّها معيبًا، ويعيد عددَ كلماته."""
+def build(con, halt=lambda: False) -> int:
+    """يبني القاموس من صفحات نصّ الملفّ في الكتب التي لم يُعلَّم نصُّ ملفّها معيبًا، ويعيد عددَ كلماته.
+    وإن طُلب الإيقاف (halt) أثناءه أعاد صفرًا وبقي القاموسُ السابق كما هو."""
     from collections import Counter
     words = Counter()
     where = ("FROM pages p JOIN books b ON b.id = p.book_id "
@@ -152,7 +153,9 @@ def build(con) -> int:
     chars = con.execute("SELECT SUM(LENGTH(p.body) + LENGTH(COALESCE(p.foot, ''))) " + where).fetchone()[0] or 0
     index = _Index(chars)
     chain = index.chain
-    for body, foot in con.execute("SELECT p.body, p.foot " + where):
+    for i, (body, foot) in enumerate(con.execute("SELECT p.body, p.foot " + where)):
+        if i % 200 == 0 and halt():
+            return 0
         for t in (body, foot):
             if t:
                 ws = arabic.normalize(t).split()
@@ -163,8 +166,10 @@ def build(con) -> int:
     #  وبقي معلَّمًا ١٠٦ من ١٤٩ كلمةً خاطئةً كانت معلَّمة.)
     titles = {i: re.sub(r"[\d\s().\-_]+$", "", t or "") or str(i) for i, t in con.execute("SELECT id, title FROM books")}
     ocr_seen = {}
-    for bid, body, foot in con.execute("SELECT p.book_id, p.body, p.foot FROM pages p JOIN books b ON b.id = p.book_id "
-                                       "WHERE p.method = 'ocr' AND b.state != 'missing'"):
+    for i, (bid, body, foot) in enumerate(con.execute("SELECT p.book_id, p.body, p.foot FROM pages p JOIN books b ON b.id = p.book_id "
+                                                      "WHERE p.method = 'ocr' AND b.state != 'missing'")):
+        if i % 200 == 0 and halt():
+            return 0
         for t in (body, foot):
             for w in arabic.normalize(t or "").split():
                 if len(w) > 1 and _ARABIC.search(w) and w not in words:
