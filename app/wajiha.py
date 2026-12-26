@@ -900,6 +900,11 @@ def api_open_update(body: dict) -> dict:
     return {"ok": True}
 
 
+def _wasla(name: str, *a) -> dict:
+    import wasla
+    return getattr(wasla, name)(*a)
+
+
 def api_open_settings(body: dict) -> dict:
     try:
         os.startfile("ms-settings:regionlanguage")
@@ -1132,6 +1137,7 @@ GET = {
     "/api/cats": api_cats_get,
     "/api/drafts": api_drafts_get,
     "/api/fawaid": api_fawaid,
+    "/api/wasla": lambda q: _wasla("info"),
     "/api/murajaa": api_murajaa,
     "/api/backup/state": api_backup_state,
     "/api/backup/job": api_backup_job,
@@ -1168,6 +1174,8 @@ POST = {
     "/api/draft/pdf": api_draft_pdf,
     "/api/fix": api_fix,
     "/api/stand": _stand,
+    "/api/wasla/open": lambda b: _wasla("open_", b),
+    "/api/wasla/save": lambda b: _wasla("save", b),
     "/api/murajaa": api_murajaa_set,
     "/api/fawaid/save": _fawaid("save"),
     "/api/fawaid/remove": _fawaid("remove"),
@@ -1412,6 +1420,12 @@ header nav button{background:none;border:0;color:var(--railink);padding:8px 2px 
 header nav button svg.i{width:23px;height:23px}
 header nav button:hover{background:#ffffff14}
 header nav button.on{background:#ffffff1f;color:#fff;box-shadow:inset 0 -2px 0 var(--gold)}header nav button.on svg.i{--nf:#ffffff38;color:#f0cf7a}
+.wl{border-radius:8px}.wl .tag{font:400 13px var(--ui);color:var(--mute);border:1px solid var(--line);border-radius:20px;padding:1px 10px;margin-inline-start:8px;background:none}
+.wl .prv{background:var(--acc2);border-radius:8px;padding:8px 12px;font-size:14px;margin-top:10px}.wl .row{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.wl ol{list-style:arabic-indic;margin:12px 0;padding-inline-start:26px;font-size:15px;line-height:2}.wl .ask{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.wl .ask .btn2{margin-inline-start:auto}
+.wl .wlm{font-size:14px;line-height:1.9;margin-top:10px}.wl details{margin-top:10px;font-size:14px}.wl summary{cursor:pointer;color:var(--acc)}.wl .lnk{font-size:14px;margin-inline-start:auto}
+header .cl{display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:1px solid #ffffff33;border-radius:10px;color:var(--railink);font:12px/1.4 var(--ui);padding:7px 6px;margin:auto 0 10px;width:70px;cursor:pointer}
+header .cl[hidden]{display:none}header .cl svg.i{width:20px;height:20px}header .cl:hover{background:#ffffff14}header .cl.on{background:#ffffff1f;color:#fff;border-color:var(--gold)}header .cl:not([hidden])~.zm{margin-top:0}
 header .zm{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:0 6px;margin-top:auto}
 header .zm button{background:none;color:var(--railink);border:1px solid #ffffff40;border-radius:6px;padding:0 6px;font-size:12px;line-height:1.7;cursor:pointer}
 .panel{display:none;min-width:0}.panel.on{display:block}
@@ -1640,7 +1654,7 @@ header .ver button{background:none;border:0;color:#e9e2c8;font:12px var(--ui);cu
 .btool{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:10px;background:var(--card)}.btool:focus-within{border-color:var(--gold)}
 .bfind{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding-inline:14px;color:var(--mute)}.bfind input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--ink);padding:11px 0;font:17px/1.6 var(--ui)}.bfind input::placeholder{color:var(--mute);opacity:1}
 .bsrt{display:flex;align-items:center;gap:6px;border-inline-start:1px solid var(--line);padding:0 7px}.bsrt button{height:38px;background:none;border:1px solid transparent;border-radius:8px;color:var(--mute);font-size:16px;line-height:1;padding:0 17px;cursor:pointer}.bsrt button:hover{color:var(--ink);border-color:var(--edge)}.bsrt button.on{background:var(--sel);border-color:var(--gold);color:var(--ink);font-weight:500}
-.ctabs{display:flex;align-items:center;gap:10px;margin:14px 0 28px}.ctabs:empty{display:none}
+.ctabs{display:flex;align-items:center;gap:10px;margin:14px 0 28px}.ctabs:empty{height:0;margin:0 0 24px}
 .ctabs>button,.ctabs .cmore{flex:none}.ctabs i{font-style:normal;font-size:14px;color:var(--mute)}
 .ctabs>.on,.ctabs .cmore.on{background:var(--sel);border-color:var(--gold);font-weight:500}.ctabs>.on i,.ctabs .cmore.on i{font-weight:400;color:var(--goldt)}.ctabs svg.ch{width:15px;height:15px;stroke-width:2}
 .cmw{position:relative;margin-inline-start:auto;display:flex}.cmw .cmore{max-width:290px;overflow:hidden;text-overflow:ellipsis}.cmp{display:none;position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:8;min-width:230px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px #0005;padding:6px}.cmw.open .cmp{display:block}
@@ -1710,6 +1724,7 @@ header .ver button{background:none;border:0;color:#e9e2c8;font:12px var(--ui);cu
  header{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:6px 8px;gap:4px}
  header .lg{width:40px;height:40px;margin:0 4px}
  header nav{flex-direction:row;width:auto;flex:1;padding:0;gap:2px}header nav button{flex:1;padding:4px 2px;font-size:12px}
+ header .cl{width:auto;margin:0;flex-direction:row;padding:3px 7px;gap:4px}header .cl svg.i{width:16px;height:16px}
  header .zm{margin:0;padding:0}header .ver{flex-direction:row;gap:6px;padding:0 4px}
  #p-search.on{height:auto;position:static}.sbar{padding:10px 16px}.sbar form{flex-basis:100%}
  main.rd,main.rd.noimg,main.rd.nopage{display:block;overflow:visible}
@@ -1743,16 +1758,19 @@ header .ver button{background:none;border:0;color:#e9e2c8;font:12px var(--ui);cu
 <symbol id="i-next" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
 <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
 <symbol id="i-fold" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/><path d="M20 4v16"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M4 5h16v11h-9l-4 4v-4H4z"/><path d="M8.5 9h7M8.5 12h4"/></symbol>
 <symbol id="i-unfold" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/><path d="M4 4v16"/></symbol>
 </defs></svg>
 <header><img class="lg" src="/icon.png" alt="بُغية">
 <nav><button data-p="search" class="on"><svg class="i"><use href="#i-search"/></svg>بحث</button><button data-p="books"><svg class="i"><use href="#i-books"/></svg>كتبي</button><button data-p="fawaid"><svg class="i"><use href="#i-fav"/></svg>الفوائد</button><button data-p="audit"><svg class="i"><use href="#i-audit"/></svg>المدقّق</button><button data-p="draft" id="nvd"><svg class="i"><use href="#i-draft"/></svg>المسودة<i id="dcount" style="display:none"></i></button></nav>
+<button type="button" class="cl" id="clb" hidden><svg class="i"><use href="#i-link"/></svg>اربط بـClaude</button>
 <span class="zm"><button type="button" id="zdn" title="تصغير الخطّ">أ−</button><button type="button" id="zup" title="تكبير الخطّ">أ+</button><button type="button" id="thm" title="المظهر: تلقائيّ (كويندوز) ← نهاريّ ← ليليّ">تلقائي</button></span><script>(function(){var k="bughya-zoom",z=1.1;try{var v=parseFloat(localStorage.getItem(k));if(v)z=v}catch(e){}function set(v){z=Math.min(2.2,Math.max(0.8,Math.round(v*100)/100));document.documentElement.style.zoom=z;document.documentElement.style.setProperty('--z',z);try{localStorage.setItem(k,z)}catch(e){}}set(z);document.getElementById("zup").onclick=function(){set(z+0.1)};document.getElementById("zdn").onclick=function(){set(z-0.1)}})()</script><div class="ver"><span>__VER__</span><button type="button" id="abt" title="عن البرنامج">عن البرنامج</button></div></header>
 <div id="about" role="dialog" aria-modal="true" aria-label="عن البرنامج"><div class="abox">
 <div class="ahd"><img src="/icon.png" alt="" width="52" height="52"><div><div class="t1">بُغية</div><div class="muted">الإصدار __VER__</div></div></div>
 <div class="asec"><span class="muted">تطوير</span><br><span class="t2" dir="ltr">Omar Elmnfi</span></div>
 <div class="asec">«بُغية» قارئٌ لكتبك على جهازك: تبحث فيها وتنقل منها بعزوٍ كامل، وتتحقّق من إحالات ما تكتبه.</div>
 <div class="asec"><button class="btn2" id="updchk">تحقّق من وجود تحديث</button> <span id="updres" class="muted"></span></div>
+<div class="asec" id="abwl" style="display:none">وصلة Claude (اختيارية): <span class="lnk" id="abwlb">افتح صفحتها</span></div>
 <div class="asec"><button class="btn2" id="unins">إزالة البرنامج من جهازك</button>
 <div id="uninsq" style="display:none;margin-top:8px">تُزال «بُغية» من جهازك، وتبقى كتبُك المقروءة وإعداداتُك محفوظةً إن نصّبتها ثانية.<br>
 <button class="btn" id="uninsy">نعم، أزِلها</button> <button class="btn2" id="uninsn">إلغاء</button></div></div>
@@ -1896,6 +1914,21 @@ header .ver button{background:none;border:0;color:#e9e2c8;font:12px var(--ui);cu
 <div class="shelf" id="btab"></div></div></section>
 
 <!-- ═════ حالُ المكتبة ═════ -->
+<section class="panel" id="p-wasla"><div class="wrap"><div class="box2 wl">
+<b>اربط بُغية بـClaude</b><span class="tag">اختياري</span>
+<div class="help">إن كان عندك تطبيق Claude على هذا الجهاز، فاسأله بلغتك فيبحث في كتبك ويجيبك بالعزو. والوصلة تقرأ مكتبتك ولا تغيّر فيها شيئًا.</div>
+<div class="prv">كتبك تبقى على جهازك، لكن المقاطع التي يقرؤها Claude ليجيبك تُرسل إليه.</div>
+<div class="row" id="wl1"><button class="btn" id="wlgo">ركّب الوصلة</button><button class="btn2" id="wlwhy">ما فائدتها؟</button></div>
+<div id="wlwt" class="wlm" style="display:none">تسأل Claude مثلًا: «اجمع ما في كتبي عن حدوث العالم»، فيبحث في مكتبتك، ويقرأ الصفحات، ويقابل كل نقل بصفحته، ويفتح لك صورتها. والحكم على ما يجمعه لك أنت: فقد يخطئ في الفهم والاختيار.</div>
+<div id="wl2" style="display:none">
+<ol><li>أغلق تطبيق Claude تمامًا: من أيقونته بجوار الساعة، اختر <b>Quit</b>.</li><li>اضغط <b>«افتح الوصلة في Claude»</b>، فتظهر لك نافذة التركيب.</li><li>اضغط فيها <b>Install</b>، ثم ابدأ محادثة جديدة.</li></ol>
+<div class="ask"><span>جرّبها بهذا السؤال: <span id="wlq">ابحث في مكتبتي في بُغية عن «حدوث العالم»، واذكر العزو.</span></span><button class="btn2" id="wlcp">انسخ السؤال</button></div>
+<div class="row"><button class="btn" id="wlopen">افتح الوصلة في Claude</button><button class="btn2" id="wlsave">احفظ ملف الوصلة</button></div>
+<div id="wlmsg" class="wlm" style="display:none"></div>
+<details><summary>لم تظهر نافذة التركيب؟</summary><div class="wlm">احفظ ملف الوصلة، ثم افتح إعدادات Claude <span dir="ltr">(Settings)</span>، واختر <b>Desktop app</b>، ثم <b>Manage</b> بجانب <b>Extensions</b>، ثم <b>Advanced settings</b>، ثم <b>Install Extension</b>، واختر الملف من التنزيلات. وإن كان حسابك تابعًا لمؤسسة فقد يلزمك إذن المشرف عليه.</div></details>
+<details><summary>كيف أزيلها؟</summary><div class="wlm">من الموضع نفسه في إعدادات Claude <span dir="ltr">(Extensions)</span>: افتح «بُغية» وأزلها. ولا يتغير بذلك شيء في بُغية ولا في كتبك.</div></details></div>
+<div class="row"><span class="lnk" id="wlhide">أخفِ الزر من القائمة</span></div></div></div></section>
+
 <section class="panel" id="p-status"><div class="wrap">
 <div class="box2"><pre id="stext">…</pre></div>
 <div class="box2"><button class="btn" id="upd">حدّث المكتبة</button> <button class="btn2" id="stopb">أوقف القراءة</button>
@@ -1944,7 +1977,7 @@ document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{document.queryS
 const NAVOF={fawaid:'fawaid',welcome:'books',status:'books',jiwar:'search',groups:'search'};
 function show(p){
   if(p!='books'&&!BKAT&&$('#p-books').classList.contains('on'))BKAT={y:scrollY};
-  if(p=='search'&&READ){READ=null;setRead()}
+  if(p=='search'&&READ)leaveRead();$('#clb').classList.toggle('on',p=='wasla');
   document.querySelectorAll('header nav button').forEach(x=>x.classList.toggle('on',x.dataset.p==(NAVOF[p]||p)));
   document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('on',x.id=='p-'+p));
   closeBar();closeFav();if(p=='books')loadBooks(); if(p=='fawaid')loadFav().then(drawFavs); if(p=='status'){loadStatus();loadBackup();loadMr()}if(p=='groups')loadGroups(); if(p=='welcome')loadSources(); if(p=='draft')loadDrafts();
@@ -1976,6 +2009,7 @@ document.querySelectorAll('#pvmore .ddp button').forEach(b=>b.addEventListener('
 $('#sf').onsubmit=e=>{e.preventDefault();S.books.clear();newSearch($('#q').value,$('#mode').value)};
 ['layer','exact','rasm','order','fann'].forEach(id=>$('#'+id).onchange=()=>{if(S.q)newSearch(S.q,S.mode,true)});
 function newSearch(q,mode,keepBooks){
+  if(FROM&&!S.books.has(FROM.b))FROM=null;
   q=q.trim(); if(!q)return; S.q=q;S.mode=mode;S.offset=0;S.results=[]; if(!keepBooks)S.books.clear();
   $('#pv').classList.remove('start');if(mode!='group')remember(q,mode);
   S.params={q,mode,dist:$('#dist').value,layer:$('#layer').value,exact:$('#exact').checked?1:0,rasm:$('#rasm').checked?1:0,order:$('#order').value,fann:$('#fann').value};
@@ -2035,9 +2069,11 @@ function drawFacet(){
   f.querySelectorAll('input[data-b]').forEach(c=>c.onchange=()=>{const id=+c.dataset.b;c.checked?S.books.add(id):S.books.delete(id);S.offset=0;S.results=[];drawFacet();run(false)});
   $('#fall').onclick=()=>{S.books.clear();drawFacet();S.offset=0;S.results=[];run(false)};
 }
-function snipHTML(s){return esc(s).replace(/【/g,'<mark>').replace(/】/g,'</mark>').replace(/ ⏎ /g,'<span class="nl"> ⏎ </span>')}
+function snipHTML(s){return esc(s).replace(/【/g,'<mark>').replace(/】/g,'</mark>').replace(/ ⏎ /g,' ')}
+// بطاقةُ النتيجة أسطرٌ قليلة: يُختصر ما قبل أوّل موضعٍ ليظهر اللفظُ فيها. والفاصلُ بجانب الرقم «،» لا «·»: النقطةُ بين الأرقام العربيّة تُقرأ صفرًا
+function snipCut(s){const i=s.indexOf('【');if(i<70)return s;const k=s.indexOf(' ',i-55);return '… '+s.slice(k>0&&k<i?k+1:i)}
 function plain(s){return s.replace(/[【】]/g,'').replace(/ ⏎ /g,' ').replace(/^… | …$/g,'')}
-function citeFull(x){return x.cite+' · رقم الكتاب '+AR(x.book_id)}
+function citeFull(x){return x.cite+'، رقم الكتاب '+AR(x.book_id)}
 // العنوانُ يلتفّ إن طال، وما بعده (الجزء والصفحة) لا ينكسر بين سطرين
 // كتابٌ اسمُه اسمُ ملفٍّ لا يدلّ عليه: يظهر الاسمُ باهتًا، وبعده ما يُفعل
 function noTitle(id){return '<span class="nt">بلا عنوان — <span class="lnk" data-ren="'+id+'">اكتب عنوانه</span></span>'}
@@ -2051,8 +2087,8 @@ function drawResults(){
   let h=lim||covNote()?'<div class="summary">'+lim+covNote()+'</div>':'';
   S.results.forEach((x,i)=>{
     h+='<div class="rc'+(x.book_id==PV.b&&x.n==PV.n?' cur':'')+'" data-open="'+i+'" title="افتح الصفحة">'+
-      x.snippets.slice(0,1).map(s=>'<p class="sn">'+snipHTML(s)+'</p>').join('')+
-      '<div class="rcite">'+citeHTML(x.cite,x.unclear)+' · '+esc(x.layer)+'</div>'+
+      x.snippets.slice(0,1).map(s=>'<p class="sn">'+snipHTML(snipCut(s))+'</p>').join('')+
+      '<div class="rcite">'+citeHTML(x.cite,x.unclear)+'، '+esc(x.layer)+'</div>'+
       (x.unclear?noTitle(x.book_id):'')+
       (x.method=='ocr'?'<span class="tag ocr">قراءةٌ آليّة</span>':'')+
       (x.via_ayat?'<span class="tag" title="لم يُقرأ لفظها سليمًا في الكتاب، وعُرفت بمطابقة الآية: '+esc(x.via_ayat.join('، '))+'">بمطابقة الآية</span>':'')+'</div>';
@@ -2064,8 +2100,10 @@ function drawResults(){
 }
 function markCur(){document.querySelectorAll('#results .rc').forEach(c=>{const x=S.results[+c.dataset.open];c.classList.toggle('cur',!!x&&x.book_id==PV.b&&x.n==PV.n)})}
 let COV=null;
-function setCov(c){COV=c;$('#cov').textContent='قُرئ '+AR(c.done)+' من '+AR(c.books)+' كتابًا · '+AR(c.pages)+' صفحة'+(c.pending||c.reading?' · '+AR(c.pending+c.reading)+' لم تكتمل':'')}
-function covNote(){return COV&&(COV.pending||COV.reading)?' — والبحثُ فيما قُرئ: '+AR(COV.done)+' كتابًا من '+AR(COV.books)+'، وما لم يُقرأ لم يُبحث فيه':''}
+// تمييزُ «قُرئ س من ص»: ٥ كتب · ١١ كتابًا · ١٠٠ كتاب
+function ktb(n){const m=n%100;return m>=3&&m<=10?'كتب':m>10?'كتابًا':'كتاب'}
+function setCov(c){COV=c;$('#cov').textContent='قُرئ '+AR(c.done)+' من '+AR(c.books)+' '+ktb(c.books)+'، '+AR(c.pages)+' صفحة'+(c.pending||c.reading?'، '+AR(c.pending+c.reading)+' لم تكتمل':'')}
+function covNote(){return COV&&(COV.pending||COV.reading)?' — والبحثُ فيما قُرئ: '+AR(COV.done)+' '+ktb(COV.done)+' من '+AR(COV.books)+'، وما لم يُقرأ لم يُبحث فيه':''}
 
 // ── عارضُ الصفحة
 const PV={b:0,n:0,data:null};
@@ -2075,15 +2113,15 @@ let imgFold=(()=>{try{return localStorage.getItem('bughya-imgfold')=='1'}catch(e
 async function openPage(b,n,img,auto){
   const rd=READ;if(!$('#p-search').classList.contains('on'))show('search');READ=rd;setRead();
   $('#pv').classList.remove('start');
-  PV.b=b;PV.n=n;PV.data=null;CARD=null;closeBar();closeFav();$('#wcard').style.display='none';markCur();if(!auto)setTab('txt');
+  PV.b=b;PV.n=n;PV.data=null;drawBack();CARD=null;closeBar();closeFav();$('#wcard').style.display='none';markCur();if(!auto)setTab('txt');
   $('#pvempty').style.display='none';$('#pvwrap').style.display='';
-  $('#pvbody').textContent='…';$('#pvfoot').textContent='';$('#pvhead').textContent='';$('#pvnote').textContent='';$('#pvweak').innerHTML='';$('#pvayat').innerHTML='';
+  $('#pvcite').textContent='';$('#pvtot').textContent='';$('#pvgo').value=n;$('#pvbody').textContent='…';$('#pvfoot').textContent='';$('#pvhead').textContent='';$('#pvnote').textContent='';$('#pvweak').innerHTML='';$('#pvayat').innerHTML='';
   $('#pvimgw').innerHTML='';
   const r=await api('/api/page',{b,n});
   if(PV.b!=b||PV.n!=n)return;
   if(r.error||!r.length){$('#pvbody').innerHTML='<span class="err">'+esc(r.error||'لا صفحة بهذا الرقم.')+'</span>';PV.data=null;pvGrid();return}
   const p=r[0];PV.data=p;
-  $('#pvcite').innerHTML=citeHTML(p.cite)+' <span class="nw">· رقم الكتاب '+AR(p.book_id)+'</span>';
+  $('#pvcite').innerHTML=citeHTML(p.cite)+'<span class="nw">، رقم الكتاب '+AR(p.book_id)+'</span>';
   const m=$('#pvmeth');m.innerHTML=p.method=='ocr'?'<svg class="i"><use href="#i-scan"/></svg> قراءةٌ آليّة':'<svg class="i"><use href="#i-doc"/></svg> نصُّ الملفّ';m.className='tag'+(p.method=='ocr'?' ocr':'');
   $('#pvgo').value=p.n;
   $('#pvhead').textContent=p.head||'';
@@ -2111,10 +2149,13 @@ async function openPage(b,n,img,auto){
 let READ=null;
 const READ_NAME={books:'كتبي',draft:'المسودة',audit:'المدقّق',fawaid:'الفوائد',welcome:'كتبي',status:'كتبي'};
 function readBook(b,n,from){READ=from||'books';openPage(b,n,true)}
+// كتابٌ فُتح من شاشةٍ أخرى ثمّ انتُقل به إلى البحث: يبقى زرُّ الرجوع إلى تلك الشاشة ما بقي الكتابُ معروضًا
+let FROM=null;
+function leaveRead(){FROM={p:READ,b:PV.b};READ=null;setRead()}
+function drawBack(){const p=READ||(FROM&&FROM.b==PV.b?FROM.p:'');$('#pvback').style.display=p?'':'none';if(p)$('#pvback span').textContent='رجوع إلى '+(READ_NAME[p]||'كتبي')}
 function setRead(){const on=!!READ;$('#p-search').classList.toggle('read',on);
   document.querySelectorAll('header nav button').forEach(x=>x.classList.toggle('on',x.dataset.p==(on?(NAVOF[READ]||READ):'search')));
-  $('#pvback').style.display=on?'':'none';$('#pvsearch2').style.display=on?'':'none';
-  if(on)$('#pvback span').textContent='رجوع إلى '+(READ_NAME[READ]||'كتبي')}
+  $('#pvsearch2').style.display=on?'':'none';drawBack()}
 // الأعمدة: بلا صفحةٍ مفتوحة لا عمودَ للصورة؛ وما لا صفحاتِ له (وورد ونصوص) أو طواه المستخدم: شريطٌ ضيّقٌ يُفتح منه
 function pvGrid(){
   const g=$('#pv'),p=PV.data,has=!!(p&&p.unit=='صفحة');
@@ -2360,7 +2401,7 @@ function pvQuote(){const p=PV.data;if(!p)return null;const sel=pvSel(),g=getSele
 ['pvcopy','pvadd'].forEach(id=>$('#'+id).onmousedown=e=>e.preventDefault());   // لا يُفقِد الضغطُ التحديد
 $('#pvcopy').onclick=()=>{
   const p=PV.data,q=pvQuote();if(!q){toast('لا نصَّ في هذه الصفحة');return}
-  copy('«'+q.text+'» — '+p.cite+' · رقم الكتاب '+AR(p.book_id)+(q.foot?' · '+(p.footName||'الحاشية'):'')+
+  copy('«'+q.text+'» — '+p.cite+'، رقم الكتاب '+AR(p.book_id)+(q.foot?'، '+(p.footName||'الحاشية'):'')+
     (p.method=='ocr'?(q.checked?' (قراءةٌ آليّة، قوبلت كلماتُها المشكوكُ فيها بالصورة'+(q.fixes.length?' وصُحّح منها '+AR(q.fixes.length):'')+')':' (قراءةٌ آليّة لم تُقابَل بالصورة)'):
      q.fixes.length?' (صُحّح منه '+AR(q.fixes.length)+' من صورة الصفحة)':''));
 };
@@ -2369,9 +2410,9 @@ $('#pvadd').onclick=()=>{
   addToDraft({kind:'quote',text:q.text,b:p.book_id,n:p.n,cite:p.cite,vol:p.vol,printed:p.printed,unit:p.unit,layer:q.foot?'حاشية':'متن',method:p.method,
     fixes:q.fixes.length?q.fixes:undefined,imgok:q.checked||undefined});
 };
-$('#pvback').onclick=()=>show(READ||'books');
+$('#pvback').onclick=()=>show(READ||FROM&&FROM.p||'books');
 $('#pvsearch2').onclick=()=>$('#pvsearch').click();
-$('#pvsearch').onclick=()=>{if(READ){READ=null;setRead()}S.books=new Set([PV.b]);setTab('res');$('#q').focus();
+$('#pvsearch').onclick=()=>{if(READ)leaveRead();S.books=new Set([PV.b]);setTab('res');$('#q').focus();
   if(S.q){S.offset=0;S.results=[];run(false);drawFacet()}else toast('اكتب ما تبحث عنه؛ وسيُحصر في هذا الكتاب')};
 
 // ── المسوّدة: صفحةٌ متّصلة يكتب فيها الباحث، والنقولُ فيها قطعٌ مقفلة بعزوها (تُقابَل بصفحاتها)، وحواشيها تُرقَّم وحدها
@@ -2581,7 +2622,7 @@ async function loadGroups(){GROUPS=await api('/api/groups');drawGroups()}
 function drawGroups(){
   const w=$('#glist');
   if(!GROUPS.length){w.innerHTML='<div class="muted">لا مجموعاتٍ بعد.</div>';return}
-  w.innerHTML=GROUPS.map((g,i)=>'<div class="box2"><b>'+esc(g.name)+'</b> <span class="muted">('+AR(g.terms.length)+' ألفاظ)</span><div>'+g.terms.map(esc).join(' · ')+'</div>'+
+  w.innerHTML=GROUPS.map((g,i)=>'<div class="box2"><b>'+esc(g.name)+'</b> <span class="muted">('+AR(g.terms.length)+' '+(g.terms.length>10?'لفظًا':g.terms.length>2?'ألفاظ':'لفظ')+')</span><div>'+g.terms.map(esc).join(' · ')+'</div>'+
     '<div class="acts"><button class="btn" data-run="'+i+'">ابحث بها</button><button class="btn2" data-edit="'+i+'">عدّل</button><button class="btn2" data-del="'+i+'">احذف</button></div></div>').join('');
   w.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>{const g=GROUPS[+b.dataset.run];show('search');$('#q').value='مجموعة: '+g.name;$('#mhelp').textContent=HELP.group+' ('+g.terms.join(' · ')+')';newSearch(g.terms.join('\n'),'group')});
   w.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const g=GROUPS[+b.dataset.edit];$('#gname').value=g.name;$('#gterms').value=g.terms.join('\n');scrollTo(0,0)});
@@ -2604,8 +2645,14 @@ $('#gmeasure').onclick=async()=>{const t=$('#gterms').value.trim();if(!t)return;
 // ── الكتب
 let BOOKS=null,BKAT=null;
 const STATE={done:'قُرئ',reading:'يُقرأ',pending:'ينتظر',error:'تعذّر',unsupported:'لا يُقرأ',empty:'لا نصّ',missing:'مفقود',duplicate:'مكرَّر'};
-async function loadBooks(){$('#btab').innerHTML='<div class="wait">الكتبُ تُحمَّل…</div>';BOOKS=await api('/api/books');
-  if(BOOKS.error){$('#btab').innerHTML='<div class="err">'+esc(BOOKS.error)+'</div>';BOOKS=null;return}BKM='';drawBooks();toPlace(BKAT);BKAT=null}
+// الرفُّ المعروضُ يبقى عند الرجوع إليه، ولا يُعاد رسمُه إلّا إن تغيّر في المكتبة شيء
+async function loadBooks(){const old=Array.isArray(BOOKS)&&BOOKS.length?BOOKS:null;
+  if(old){BKM='';drawBooks();toPlace(BKAT);BKAT=null}else $('#btab').innerHTML='<div class="wait">الكتبُ تُحمَّل…</div>';
+  const r=await api('/api/books');
+  if(r.error){if(!old){$('#btab').innerHTML='<div class="err">'+esc(r.error)+'</div>';BOOKS=null}return}
+  if(old&&JSON.stringify(old)==JSON.stringify(r))return;
+  BOOKS=r;BKM='';if(!old){drawBooks();toPlace(BKAT);BKAT=null}
+  else if($('#p-books').classList.contains('on')){const y=scrollY;drawBooks();scrollTo(0,y)}}
 // موضعُ القارئ من الرفّ: يُحفظ عند الخروج منه ويُعاد إليه عند الرجوع، ويُعلَّم الكتابُ الذي كان فيه لحظةً (BKAT)، ومثلُه موضعُ المجموعة (GAT)
 let GAT=null;
 function place(v){return {k:v.dataset.k,top:v.getBoundingClientRect().top,y:scrollY}}
@@ -2763,7 +2810,7 @@ let RENB=0;
 async function openRen(id){
   if(!Array.isArray(BOOKS))try{BOOKS=await api('/api/books')}catch(e){}
   const b=Array.isArray(BOOKS)&&BOOKS.find(x=>x.id==id)||{id};RENB=id;
-  $('#renid').textContent='رقم الكتاب '+AR(id)+(b.title?' · اسمه الآن: '+b.title:'');
+  $('#renid').textContent='رقم الكتاب '+AR(id)+(b.title?'، اسمه الآن: '+b.title:'');
   $('#rent').value=b.unclear?'':(b.title||'');$('#rena').value=b.author||'';$('#rend').value=b.death||'';
   $('#ren').classList.add('on');$('#rent').focus();
 }
@@ -2814,7 +2861,7 @@ async function loadMr(){let r;try{r=await api('/api/murajaa')}catch(e){return}if
 function drawMr(r){const all=r.left+r.better+r.kept;$('#mrbox').style.display=r.ok&&(all||r.on)?'':'none';
   $('#mrtext').textContent=(r.on?(r.running?'تعمل الآن. ':r.left?(r.plugged?'تبدأ إذا تركتَ الجهاز دقيقتين. ':'تنتظر أن يوصل الجهاز بالكهرباء. '):''):'')+
     (r.left?'بقي للمراجعة '+cnt(r.left,'صفحةٌ','صفحتان','صفحات','صفحةً')+'، وتأخذ كلّ صفحةٍ ثواني. ':all?'رُوجعت كلُّ الصفحات. ':'')+
-    (r.better+r.kept?'رُوجع '+AR(r.better+r.kept)+': بُدّل نصُّ '+AR(r.better)+' وبقي '+AR(r.kept)+' كما كان.':'');
+    (r.better+r.kept?'رُوجع '+AR(r.better+r.kept)+': بُدّل نصُّ '+AR(r.better)+(r.kept?' وبقي '+AR(r.kept)+' كما كان.':'.'):'');
   const b=$('#mrsw');b.textContent=r.on?'أوقف المراجعة':'فعّل المراجعة';b.className=r.on?'btn2':'btn';
   b.onclick=async()=>{b.disabled=true;const x=await api('/api/murajaa',null,{on:!r.on});b.disabled=false;if(x.error){toast(x.error);return}drawMr(x);toast(x.on?'فُعّلت المراجعة':'أُوقفت المراجعة')}}
 
@@ -2949,15 +2996,30 @@ function drawFavs(){const all=FV.items,q=plainAr(FF.q).trim();
   if($('#fvmore'))$('#fvmore').onclick=()=>{FMAX+=100;drawFavs()};
   $('#fvl').querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const x=FSHOWN[+b.dataset.i];({
     open:()=>readBook(x.b,x.n,'fawaid'),edit:()=>favCard(x),del:()=>favDel(x),
-    copy:()=>copy('«'+x.text+'» — '+x.cite+(x.layer=='حاشية'?' · الحاشية':'')+(x.method=='ocr'&&!x.imgok?' (قراءةٌ آليّة لم تُقابَل بالصورة)':'')),
+    copy:()=>copy('«'+x.text+'» — '+x.cite+(x.layer=='حاشية'?'، الحاشية':'')+(x.method=='ocr'&&!x.imgok?' (قراءةٌ آليّة لم تُقابَل بالصورة)':'')),
     draft:()=>addToDraft(Object.fromEntries(['text','b','n','cite','vol','printed','unit','layer','method','fixes','imgok'].map(k=>[k,x[k]]).concat([['kind','quote']])))})[b.dataset.a]()});
 }
 $('#fvq').oninput=()=>{FF.q=$('#fvq').value;FMAX=100;drawFavs()};
 $('#fvdocx').onclick=async()=>{toast('ملفُّ وورد يُجهَّز…');const r=await api('/api/fawaid/docx',null,{ids:FSHOWN.map(x=>x.id)});toast(r.error||'حُفظ في التنزيلات: '+r.name)};
 
+// ── وصلةُ Claude (اختياريّة): زرٌّ أسفل القائمة يُخفى، ويبقى الطريقُ إليها من «عن البرنامج»
+function clShow(v){try{v?localStorage.removeItem('bughya-nolink'):localStorage.setItem('bughya-nolink','1')}catch(e){}$('#clb').hidden=!v;$('#wlhide').textContent=v?'أخفِ الزر من القائمة':'أعد الزر إلى القائمة'}
+(async()=>{let off=false;try{off=!!localStorage.getItem('bughya-nolink')}catch(e){}const r=await api('/api/wasla').catch(()=>({}));if(r.ok){clShow(!off);$('#abwl').style.display=''}})();
+$('#clb').onclick=()=>show('wasla');$('#abwlb').onclick=()=>{ab.classList.remove('on');show('wasla')};
+$('#wlhide').onclick=()=>{const v=$('#clb').hidden;clShow(v);toast(v?'عاد الزر إلى القائمة':'أُخفي، وتجد الوصلة في «عن البرنامج»')};
+$('#wlgo').onclick=()=>{$('#wl2').style.display='';$('#wl1').style.display=$('#wlwt').style.display='none'};
+$('#wlwhy').onclick=()=>{const w=$('#wlwt');w.style.display=w.style.display=='none'?'':'none'};
+$('#wlcp').onclick=()=>copy($('#wlq').textContent);
+const wlSay=h=>{$('#wlmsg').innerHTML=h;$('#wlmsg').style.display=h?'':'none'};
+async function wlOpen(force){const b=$('#wlopen');b.disabled=true;wlSay('…');const r=await api('/api/wasla/open',null,{force}).catch(()=>({error:'تعذّر الفتح.'}));b.disabled=false;
+  if(r.running){wlSay('تطبيق Claude ما زال مفتوحًا، فأغلقه من أيقونته بجوار الساعة ثم اضغط الزر ثانية. <span class="lnk" id="wlf">افتحها على كل حال</span>');$('#wlf').onclick=()=>wlOpen(true)}
+  else wlSay(r.error?esc(r.error):'فُتحت في Claude، وقد يتأخر ظهور نافذة التركيب ثواني.')}
+$('#wlopen').onclick=()=>wlOpen(false);
+$('#wlsave').onclick=async()=>{const r=await api('/api/wasla/save',null,{});wlSay(esc(r.error||'حُفظ في التنزيلات: '+r.name))};
+
 // ── حالُ المكتبة
 async function loadStatus(){const r=await api('/api/progress');if(r.error){$('#stext').textContent=r.error;return}
-  $('#stext').textContent='مكتبتُك: '+AR(r.books_total)+' كتابًا، قُرئ منها '+AR(r.books_done)+' ('+AR(r.pages)+' صفحة وقطعة)'+(r.running?'\nتُقرأ الآن في الخلفيّة…':(r.pending?'\nبقي ما لم يُقرأ: اضغط «حدّث المكتبة».':''))+
+  $('#stext').textContent='مكتبتُك: '+AR(r.books_total)+' '+ktb(r.books_total)+'، قُرئ منها '+AR(r.books_done)+' ('+AR(r.pages)+' صفحة وقطعة)'+(r.running?'\nتُقرأ الآن في الخلفيّة…':(r.pending?'\nبقي ما لم يُقرأ: اضغط «حدّث المكتبة».':''))+
    (r.errors.length?'\n\nكتبٌ لم تُقرأ:\n'+r.errors.map(e=>'• '+e.title+' — '+(e.error||'')).join('\n'):'')}
 $('#upd').onclick=async()=>{$('#upd').disabled=true;$('#utext').textContent='…';const r=await api('/api/update',null,{});$('#utext').textContent=r.text||r.error||'بدأت القراءة في الخلفيّة.';$('#upd').disabled=false;pollProgress();setTimeout(loadStatus,3000)};
 $('#stopb').onclick=async()=>{const r=await api('/api/stop',null,{});toast(r.text||r.error||'ستتوقّف القراءة')};
@@ -2971,7 +3033,7 @@ async function pollProgress(){
   PG=r;const bar=$('#progbar');
   if(r.running){const pct=r.current_pages?Math.min(100,Math.round(100*(r.current_page||0)/r.current_pages)):0;
     bar.style.display='block';
-    bar.innerHTML=r.task?'<b>'+esc(r.task)+'</b><div class="prog"><i style="width:'+pct+'%"></i></div><span style="font-size:14px">يمكنك البحثُ الآن، ولك أن توقفه من «حال المكتبة» فيُكمل في التحديث التالي.</span>':'<b>كتبُك تُقرأ الآن</b> — قُرئ '+AR(r.books_done)+' من '+AR(r.books_total)+' كتابًا'+(r.current_title?'<br>الكتابُ الجاري: «'+esc(r.current_title)+'» — '+AR(r.current_page||0)+' من '+AR(r.current_pages||0)+(r.current_method?' ('+esc(r.current_method)+')':''):'')+
+    bar.innerHTML=r.task?'<b>'+esc(r.task)+'</b><div class="prog"><i style="width:'+pct+'%"></i></div><span style="font-size:14px">يمكنك البحثُ الآن، ولك أن توقفه من «حال المكتبة» فيُكمل في التحديث التالي.</span>':'<b>كتبُك تُقرأ الآن</b> — قُرئ '+AR(r.books_done)+' من '+AR(r.books_total)+' '+ktb(r.books_total)+(r.current_title?'<br>الكتابُ الجاري: «'+esc(r.current_title)+'» — '+AR(r.current_page||0)+' من '+AR(r.current_pages||0)+(r.current_method?' ('+esc(r.current_method)+')':''):'')+
      (r.waiting_n?'<br>في الانتظار: '+(r.waiting_n===1?'كتابٌ واحد':r.waiting_n===2?'كتابان':AR(r.waiting_n)+(r.waiting_n<=10?' كتب':' كتابًا'))+' — '+r.waiting.map(t=>'«'+esc(t)+'»').join('، ')+(r.waiting_n>r.waiting.length?' وغيرها':''):'')+
      '<div class="prog"><i style="width:'+pct+'%"></i></div><span style="font-size:14px">يمكنك البحثُ فيما قُرئ ريثما تكتمل القراءة.</span>';
     api('/api/coverage').then(c=>{if(!c.error)setCov(c)});
@@ -3173,7 +3235,7 @@ function bkDone(x){let h='<h3>اكتمل الاسترجاع</h3>';
   h+='<div style="text-align:left"><button class="btn" id="bkrok">تمّ</button></div>';bkr(h);$('#bkrok').onclick=()=>location.reload()}
 $('#bkrs').onclick=bkRestore;$('#wrest').onclick=bkRestore;
 setTimeout(loadBackup,6000);
-</script><script>Object.entries({books:'كتبي',audit:'مدقّق الإحالات',draft:'المسودة',jiwar:'ألفاظٌ مجاورة',groups:'مجموعات الألفاظ',status:'حال المكتبة'}).forEach(([k,t])=>{const s=document.getElementById('p-'+k);if(!s)return;const h=document.createElement('h2');h.className='ptl';h.textContent=t;(s.querySelector('.wrap')||s).prepend(h)});{const p=$('#p-books .ptl'),h=$('.bhead');if(p&&h)h.prepend(p)}</script>
+</script><script>Object.entries({books:'كتبي',audit:'مدقّق الإحالات',draft:'المسودة',jiwar:'ألفاظٌ مجاورة',groups:'مجموعات الألفاظ',wasla:'وصلة Claude',status:'حال المكتبة'}).forEach(([k,t])=>{const s=document.getElementById('p-'+k);if(!s)return;const h=document.createElement('h2');h.className='ptl';h.textContent=t;(s.querySelector('.wrap')||s).prepend(h)});{const p=$('#p-books .ptl'),h=$('.bhead');if(p&&h)h.prepend(p)}</script>
 </body></html>"""
 
 

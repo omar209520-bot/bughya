@@ -163,6 +163,18 @@ def main() -> int:
                "تصحيحُ الكلمة يُحفظ منفصلًا ولا يمسّ نصَّ الكتاب، والبوّابةُ تقابل به",
                "%s %s %s %s %s" % (r1, bad, flat[k], with_fix, without))
 
+        # وصلة Claude: الملفُّ المرفق سليمٌ، ولا يُفتح وClaude مفتوح
+        import wasla
+        with zipfile.ZipFile(wasla.FILE) as z:
+            names, whole = set(z.namelist()), z.testzip() is None
+        was, wasla.running = wasla.running, lambda: True
+        try:
+            held = wasla.open_({})
+        finally:
+            wasla.running = was
+        report(whole and {"manifest.json", "server/index.js"} <= names and held == {"running": True},
+           "ملفُّ وصلة Claude سليم، ولا يُفتح ما دام Claude مفتوحًا", "%s %s" % (names, held))
+
         # الفوائد: ملفٌّ مستقلّ، بعزوها وحكمها، ولا يتغيّر نقلُها بعد الحفظ
         import fawaid
         import nuskha

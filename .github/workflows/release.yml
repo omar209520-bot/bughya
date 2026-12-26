@@ -102,4 +102,4 @@ jobs:
           gh release create "$TAG" $PRE --target "$GITHUB_SHA" \
             --title "بُغية ${{ steps.ver.outputs.version }}" \
             --generate-notes \
-            dist/*.zip dist/Bughya-Setup-*.exe dist/SHA256SUMS.txt
+            dist/*.zip dist/Bughya-Setup-*.exe dist/SHA256SUMS.txt app/data/Bughya-Claude.mcpb
