@@ -226,16 +226,24 @@ def main() -> int:
         readers.open_book, readers.ocr.engine = (lambda path, ocr=None: Fake()), (lambda name=None: Fake())
         try:
             stopped = murajaa.work(con5, lambda: True)
+            readers.open_book = lambda path, ocr=None: (_ for _ in ()).throw(OSError("غائب"))       # القرصُ مفصول
+            away = murajaa.work(con5, lambda: False) == 0
+            readers.open_book = lambda path, ocr=None: Fake()
             seen = murajaa.work(con5, lambda: False)
         finally:
             readers.open_book, readers.ocr.engine = keep_
         got = [(r["body"], r["read2"]) for r in con5.execute("SELECT body, read2 FROM pages WHERE book_id = ? ORDER BY n", (rid,))]
-        report(stopped == 0 and seen == 4 and got == [(GOOD, "waraqa"), (GOOD, "keep"), (BAD, "keep"), (GOOD, "keep")] and not murajaa.enabled(),
+        report(stopped == 0 and away and seen == 4 and got == [(GOOD, "waraqa"), (GOOD, "keep"), (BAD, "keep"), (GOOD, "keep")] and not murajaa.enabled(),
                "مراجعةُ «ورقة» تبدّل الأضعفَ وحده، ولا تمسّ صفحةً فيها فائدة، وهي مطفأةٌ حتّى تُفعَّل", "%s %s %s" % (stopped, seen, [g[1] for g in got]))
         store.delete_book_pages(con5, rid)
         con5.execute("DELETE FROM books WHERE id = ?", (rid,))
         con5.commit()
         con5.close()
+        # ملفٌّ تالف لا يُكتب فوقه
+        fawaid.FILE.write_text('{"items": [', encoding="utf-8")
+        blank = fawaid.load()["items"] == []
+        kept_ = [x for x in common.DATA.glob("fawaid-تالف-*.json") if x.read_text(encoding="utf-8") == '{"items": [']
+        report(blank and len(kept_) == 1, "ملفُّ الفوائد إن تلف نُحّي ولم يُمحَ")
         common.write_json(fawaid.FILE, {})
         ok_ = wajiha._stand({"b": bk["id"], "n": 7}).get("ok") and next(x for x in wajiha.api_books({}) if x["id"] == bk["id"])["stand"] == 7
         wajiha._stand({"b": bk["id"], "n": 1})
@@ -339,7 +347,9 @@ def main() -> int:
         P = pathlib.Path
         named = maktaba.folder_title(P("Aq12 منهاج السنة النبوية- ت فلان- دار- 1-3/02.pdf"))
         report(named == ("منهاج السنة النبوية", 2) and maktaba.folder_title(P("كتبي/01.pdf")) is None
-               and maktaba.folder_title(P("منهاج السنة/الرد.pdf")) is None, "عنوانُ الكتاب من مجلّده إن كان اسمُ ملفّه رقمًا", str(named))
+               and maktaba.folder_title(P("منهاج السنة/الرد.pdf")) is None
+               and maktaba.folder_title(P("كتب العقيدة/01.pdf")) is None and maktaba.folder_title(P("مقالات الإسلاميين/The Study.pdf")) is None
+               and maktaba.folder_title(P("التمهيد للباقلاني/TMH.pdf")) == ("التمهيد للباقلاني", None), "عنوانُ الكتاب من مجلّده إن كان اسمُ ملفّه رقمًا", str(named))
         con4 = store.connect()
         rid = con4.execute("INSERT INTO books(path, title, unit, state) VALUES ('أرقام', 'أرقام', 'صفحة', 'done')").lastrowid
         line = {"t": "انظر: المنهاج ٤٣٣/١", "l": "f"}

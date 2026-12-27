@@ -456,6 +456,8 @@ def api_uninstall(body: dict) -> dict:
     unins = sorted(pathlib.Path(sys.executable).parent.glob("unins*.exe"))
     if not unins:
         return {"error": "لم أجد مُزيلَ التنصيب في مجلّد البرنامج. أزِله من إعدادات ويندوز ← التطبيقات."}
+    import murajaa
+    murajaa.halt()
     subprocess.Popen([str(unins[-1])], close_fds=True)
     threading.Timer(1.5, lambda: os._exit(0)).start()
     return {"ok": True}
@@ -878,6 +880,8 @@ def api_selfupdate_install(body: dict) -> dict:
     if UPD["state"] != "ready" or not exe.is_file():
         return {"error": "لم يكتمل تنزيلُ التحديث."}
     import maktaba
+    import murajaa
+    murajaa.halt()
     if maktaba.running():
         run("maktaba.py", "stop")
         for _ in range(40):                      # تُتمّ القراءةُ صفحتها ثمّ تقف (ننتظرها إلى عشرين ثانية)

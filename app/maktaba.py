@@ -98,14 +98,16 @@ def folder_title(p: pathlib.Path):
     يُحذف من الاسم رمزُ التحميل اللاتينيّ في أوّله وعددُ الأجزاء في آخره، ويُوقف عند المحقّق والناشر («- ت فلان- الدار»)."""
     import arabic
     m = re.match(r"^\D{0,6}?([0-9٠-٩]{1,3})\D{0,3}$", p.stem)
-    if not meaningless(p.stem):
+    # الرقمُ أو الرمزُ القصير («TMH») وحدهما: أمّا الاسمُ اللاتينيّ («The Study Quran») فاسمُ كتابٍ لا يُبدَّل باسم مجلّده
+    if not meaningless(p.stem) or not (m or re.match(r"^[A-Za-z]{1,4}$", p.stem)):
         return None
     t = clean_stem(p.parent.name)
     t = re.sub(r"^[A-Za-z0-9 ._-]+(?=[\u0600-\u06FF])", "", t)
     t = re.split(r"\s*[-–—(\[]\s*(?:ت|ط|تح|تحقيق|دراسة وتحقيق|طبعة|الناشر)\s*[.:]?\s", t)[0]
     t = re.sub(r"[\s\-–—()\[\]]*(?:[0-9٠-٩]+\s*[-–—]\s*[0-9٠-٩]+|(?:كامل|كاملا|كاملًا))[\s()\[\]]*$", "", t).strip(" -_.،")
     plain = {arabic.normalize(x) for x in PLAIN_FOLDERS}
-    if meaningless(t) or len(t.split()) < 2 or arabic.normalize(t) in plain:
+    if meaningless(t) or len(t.split()) < 2 or arabic.normalize(t) in plain \
+            or arabic.normalize(t.split()[0]) in {arabic.normalize(x) for x in ("كتب", "مكتبة", "مؤلفات", "ملفات", "مجلد")}:
         return None
     vol = parse_volume(p.stem)
     v = vol[1] if vol else int(m.group(1)) if m else None
@@ -573,7 +575,11 @@ def cmd_update(args) -> int:
                 continue
             read_book(con, b, ocr)
             progress(**counts(con))
-        repair(con)
+        try:
+            repair(con)
+        except Exception as e:    # لا يمنع الإصلاحُ إن تعذّر ما بعده، ويُعاد في التحديث التالي من حيث وقف
+            con.rollback()
+            log("تعذّر إصلاحُ الإحالات: %r" % e)
         try:                      # قاموسُ الكلمات المعروفة من الكتب النصّيّة السليمة (لتعليم المشكوك فيه)
             import lexicon
             if not STOP.exists():

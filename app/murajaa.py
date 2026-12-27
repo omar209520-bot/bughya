@@ -99,6 +99,8 @@ def work(con, busy, limit: int = 0) -> int:
         try:
             book = open_book(pathlib.Path(b["path"]), ocr)
         except Exception as e:          # ملفٌّ غاب أو تعذّر: تبقى قراءتُه الأولى
+            if not os.path.exists(b["path"]):       # قرصٌ خارجيٌّ مفصولٌ مثلًا: يُراجَع حين يعود
+                continue
             maktaba.log("تعذّرت مراجعةُ %s: %r" % (b["path"], e))
             con.executemany("UPDATE pages SET read2 = 'keep' WHERE id = ?", [(i,) for i in ids])
             con.commit()
@@ -114,8 +116,13 @@ def work(con, busy, limit: int = 0) -> int:
                     continue
                 verdict, new = "keep", None
                 if p["n"] not in mine and not tashih.page(b, p["n"]):
-                    new = book.read(p["n"] - 1)
-                    if new["method"] == "ocr" and better("%s\n%s" % (p["body"], p["foot"]), "%s\n%s" % (new["body"], new["foot"])) \
+                    try:
+                        new = book.read(p["n"] - 1)
+                    except Exception as e:          # صفحةٌ واحدةٌ معيبة لا توقف المراجعةَ كلَّها
+                        if not os.path.exists(b["path"]):
+                            break
+                        maktaba.log("تعذّرت مراجعةُ صفحة %s من %s: %r" % (p["n"], b["path"], e))
+                    if new and new["method"] == "ocr" and better("%s\n%s" % (p["body"], p["foot"]), "%s\n%s" % (new["body"], new["foot"])) \
                             and not tashih.page(b, p["n"]):
                         verdict = "waraqa"
                 if verdict == "waraqa":
@@ -201,9 +208,9 @@ def main() -> int:
     import maktaba
     con = store.connect()
     try:
-        work(con, lambda: _busy(a.parent))
+        done = work(con, lambda: _busy(a.parent))
         left = con.execute("SELECT 1 FROM pages p JOIN books b ON b.id = p.book_id WHERE %s LIMIT 1" % WHERE).fetchone()
-        return 0 if left else 3
+        return 0 if left and (done or _busy(a.parent)) else 3       # بقي ما غاب ملفُّه وحده: يُنظر بعد نصف ساعة
     except Exception as e:
         maktaba.log("توقّفت مراجعةُ «ورقة»: %r" % e)
         return 3

@@ -77,7 +77,7 @@ jobs:
       - name: مجموع التحقق
         shell: pwsh
         run: |
-          Get-ChildItem dist\*.zip, dist\*Setup*.exe | ForEach-Object {
+          Get-ChildItem dist\*.zip, dist\*Setup*.exe, app\data\*.mcpb | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt

@@ -7,7 +7,9 @@
   id · fp · b · n · layer (متن|حاشية) · at · text · color · note · topic · cite · vol · printed · unit · method · imgok · fixes
   · verdict · vnote · when
 """
+import json
 import threading
+import time
 import uuid
 
 import common
@@ -20,7 +22,13 @@ _lock = threading.Lock()
 
 
 def load() -> dict:
-    d = common.read_json(FILE, None)
+    try:                          # ملفٌّ لا يُفتح الآن يُرفع خطؤه، ولا يُعدّ فارغًا فيُكتب فوقه
+        d = json.loads(FILE.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        d = {}
+    except ValueError:            # ملفٌّ تالف: يُنحّى باسمٍ آخر ولا يُمحى
+        FILE.replace(FILE.with_name("fawaid-تالف-%d.json" % time.time()))
+        d = {}
     d = d if isinstance(d, dict) else {}
     names = d.get("colors") if isinstance(d.get("colors"), dict) else {}
     return {"items": [x for x in d.get("items") or [] if isinstance(x, dict) and x.get("id")],
