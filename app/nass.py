@@ -43,7 +43,8 @@ def page_dict(b, p) -> dict:
     return {"book_id": b["id"], "title": b["title"], "n": p["n"], "printed": p["printed"], "vol": p["vol"] or b["volume"],
             "unit": b["unit"], "method": p["method"], "conf": p["conf"], "cite": store.cite(b, p),
             "head": p["head"], "body": p["body"], "foot": p["foot"],
-            "catch": p["catch"] if "catch" in p.keys() else None}
+            "catch": p["catch"] if "catch" in p.keys() else None,
+            "read2": p["read2"] if "read2" in p.keys() else None}
 
 
 def around(con, b, phrase: str, window: int, rasm: bool, exact: bool, layer: str) -> list:

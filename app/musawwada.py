@@ -291,11 +291,11 @@ def docx_bytes(draft: dict) -> bytes:
 
 # ───────────────────────── الملفّات ─────────────────────────
 
-def out_path(name: str, ext: str) -> pathlib.Path:
+def out_path(name: str, ext: str, prefix: str = "مسودة - ") -> pathlib.Path:
     """ملفٌّ جديد في مجلّد التنزيلات، لا يكتب فوق ملفٍّ موجود."""
     folder = pathlib.Path.home() / "Downloads"
     folder.mkdir(exist_ok=True)
-    stem = "مسودة - " + (re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", name).strip() or "مسودة")[:80]
+    stem = prefix + (re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", name).strip() or "مسودة")[:80]
     p, i = folder / (stem + ext), 1
     while p.exists():
         i += 1

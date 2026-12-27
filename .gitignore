@@ -7,3 +7,4 @@ __pycache__/
 docs/مقابلة-نص-القرآن.xlsx
 # إعدادات Claude المحلّية: قد تحفظ أوامر فيها كلمات مرور أو مفاتيح، فلا تُرفع
 .claude/settings.local.json
+models/

@@ -316,7 +316,13 @@ class PdfBook:
             rules = layout.find_rules(pix.samples, pix.width, pix.height, pix.stride)
         except Exception:
             rules = []
-        rec = layout.split_page(lines, ocr=True, rules=rules)
+        cols = None
+        if getattr(self.ocr, "key", None) == "waraqa":      # الكتبُ القديمة: قد يُطبع في هامشها كتابٌ آخر
+            try:
+                cols = layout.find_columns(pix.samples, pix.width, pix.height, pix.stride)
+            except Exception:
+                pass
+        rec = layout.split_page(lines, ocr=True, rules=rules, cols=cols)
         confs = [l["conf"] for l in lines if l.get("conf") is not None]
         conf = round(sum(confs) / len(confs), 3) if confs else None
         q = arabic.quality(rec["body"] + "\n" + rec["foot"])

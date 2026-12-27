@@ -16,11 +16,12 @@ import sys
 
 ENV = "BUGHYA_OCR_WORKERS"
 MAX_AUTO = 4
+MAX_WARAQA = 1         # قارئُ «ورقة» ثقيل: عمليّةٌ واحدة، فلا يتباطأ الجهازُ على من يعمل عليه
 LOOKAHEAD = 2          # لكلّ عمليّةٍ صفحتان في الطابور على الأكثر
 _BOOK = None
 
 
-def workers() -> int:
+def workers(reader: str = None) -> int:
     v = os.environ.get(ENV)
     if v:
         try:
@@ -29,7 +30,7 @@ def workers() -> int:
             pass
     if sys.platform != "win32":
         return 1
-    return max(1, min(MAX_AUTO, (os.cpu_count() or 1) // 2))
+    return max(1, min(MAX_WARAQA if reader == "waraqa" else MAX_AUTO, (os.cpu_count() or 1) // 2))
 
 
 def _start(path: str, kind: str, preset: dict) -> None:
@@ -44,7 +45,7 @@ def _start(path: str, kind: str, preset: dict) -> None:
             pass
     from readers.ocr import engine
     from readers.pdf import PdfBook
-    ocr = engine()
+    ocr = engine(preset.get("reader"))
     if not ocr.ok:
         raise RuntimeError(ocr.reason)
     _BOOK = PdfBook(path, kind, ocr, preset=preset)
@@ -56,13 +57,15 @@ def _page(i: int) -> dict:
 
 def pages(book, start: int = 1):
     """صفحاتُ الكتاب من start بترتيبها، مقروءةً بعدّة عمليّات إن أمكن."""
-    i, total, n = max(0, start - 1), book.total, workers()
+    reader = getattr(book.ocr, "key", None)
+    i, total, n = max(0, start - 1), book.total, workers(reader)
     n = min(n, max(1, (total - i) // 2))            # الكتابُ القصير لا يستحقّ تشغيلَ العمليّات
     ex = None
     if n > 1:
         try:
             from concurrent.futures import ProcessPoolExecutor
-            preset = {"scanned_guess": book.scanned_guess, "force_ocr": book.force_ocr, "bias": list(book.bias)}
+            preset = {"scanned_guess": book.scanned_guess, "force_ocr": book.force_ocr, "bias": list(book.bias),
+                      "reader": reader}
             ex = ProcessPoolExecutor(n, initializer=_start, initargs=(book.path, book.kind, preset))
         except Exception:
             ex = None

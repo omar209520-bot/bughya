@@ -76,8 +76,9 @@ def _migrate(con) -> None:
     """أعمدةٌ أُضيفت بعد إنشاء المخزن تُضاف إليه، فلا يلزم إعادةُ قراءة الكتب."""
     want = {"books": [("hints", "TEXT"), ("approx", "INTEGER DEFAULT 0"), ("scanned_guess", "INTEGER DEFAULT 0"),
                       ("btype", "TEXT"), ("btype_auto", "TEXT"),
+                      ("reader", "TEXT"), ("read_by", "TEXT"),
                       ("dup_of", "INTEGER")],
-            "pages": [("vol", "INTEGER"), ("catch", "TEXT")]}
+            "pages": [("vol", "INTEGER"), ("catch", "TEXT"), ("read2", "TEXT")]}
     for table, cols in want.items():
         have = {r[1] for r in con.execute("PRAGMA table_info(%s)" % table)}
         for name, typ in cols:
@@ -140,6 +141,13 @@ def delete_book_pages(con, book_id: int) -> None:
         _fts_delete(con, r["id"], r["body"], r["foot"])
     con.execute("DELETE FROM pages WHERE book_id = ?", (book_id,))
     con.execute("DELETE FROM toc WHERE book_id = ?", (book_id,))
+
+
+def set_text(con, page_id: int, old: tuple, new: tuple) -> None:
+    """يبدّل متنَ صفحةٍ وحاشيتَها في المخزن وجدول البحث معًا."""
+    _fts_delete(con, page_id, *old)
+    con.execute("UPDATE pages SET body = ?, foot = ? WHERE id = ?", (*new, page_id))
+    con.executemany("INSERT INTO fts(rowid, norm, rasm) VALUES (?, ?, ?)", list(_fts_rows(page_id, *new)))
 
 
 def rebuild_fts(con) -> int:

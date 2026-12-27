@@ -162,6 +162,92 @@ def main() -> int:
                and tashih.PATH.parent == common.DATA,
                "تصحيحُ الكلمة يُحفظ منفصلًا ولا يمسّ نصَّ الكتاب، والبوّابةُ تقابل به",
                "%s %s %s %s %s" % (r1, bad, flat[k], with_fix, without))
+
+        # وصلة Claude: الملفُّ المرفق سليمٌ، ولا يُفتح وClaude مفتوح
+        import wasla
+        with zipfile.ZipFile(wasla.FILE) as z:
+            names, whole = set(z.namelist()), z.testzip() is None
+        was, wasla.running = wasla.running, lambda: True
+        try:
+            held = wasla.open_({})
+        finally:
+            wasla.running = was
+        report(whole and {"manifest.json", "server/index.js"} <= names and held == {"running": True},
+           "ملفُّ وصلة Claude سليم، ولا يُفتح ما دام Claude مفتوحًا", "%s %s" % (names, held))
+
+        # الفوائد: ملفٌّ مستقلّ، بعزوها وحكمها، ولا يتغيّر نقلُها بعد الحفظ
+        import fawaid
+        import nuskha
+        f1 = fawaid.save({"b": bk["id"], "n": 1, "text": " ".join(ws_[:4]), "layer": "متن", "cite": "«كتاب» ص١", "unit": "صفحة",
+                          "printed": "1", "color": "c", "note": "تعليقٌ للتجربة", "topic": " باب  الطهارة "})
+        fid = (f1.get("item") or {}).get("id")
+        fawaid.save({"id": fid, "color": "d", "text": "نصٌّ آخر"})
+        fawaid.names({"topic": "باب الطهارة", "to": "الطهارة", "colors": {"d": "مراجعة"}})
+        v = fawaid.view()
+        it = v["items"][0]
+        out_dir, musawwada.out_path = musawwada.out_path, lambda name, ext, prefix="": TMP / (prefix + name + ext)
+        try:
+            dx = fawaid.docx({"ids": [fid]})
+        finally:
+            musawwada.out_path = out_dir
+        with zipfile.ZipFile(dx["path"]) as z:
+            dxt = z.read("word/document.xml").decode("utf-8")
+        gone = fawaid.remove({"id": fid})
+        empty = not fawaid.load()["items"]
+        fawaid.restore({"item": gone["item"]})
+        report(it["verdict"].startswith("مطابق") and it["color"] == "d" and it["text"] == " ".join(ws_[:4]) and it["b"] == bk["id"]
+               and it["topic"] == "الطهارة" and v["topics"] == ["الطهارة"] and v["colors"]["d"] == "مراجعة"
+               and "تعليقٌ للتجربة" in dxt and it["text"] in dxt and empty and fawaid.load()["items"] and fawaid.pages_of(it["fp"]) == {1}
+               and any(rel == "fawaid.json" for _, rel in nuskha.files()),
+               "الفائدةُ تُحفظ بعزوها ولونها وموضوعها، وتُصدَّر وتُحذف وتُستعاد، وتدخل النسخةَ الاحتياطيّة", str(it))
+
+        # المراجعةُ بـ«ورقة»: تُبدَّل الصفحةُ إن كانت القراءةُ الثانية أرجح، وتبقى إن كانت أسوأ أو كان للباحث فيها عمل
+        import murajaa
+        import readers
+        import readers.ocr
+        GOOD, BAD = SENT + " وقال المصنف في الباب الثاني", "فال المولف فى ناب الطهاره ان المآ طهور لا ينحسه شى وفال المصتف فى الياب التاني"
+        con5 = store.connect()
+        rid = con5.execute("INSERT INTO books(path, kind, unit, state, fingerprint, pages) VALUES ('x.pdf', 'pdf', 'صفحة', 'done', 'fpx', 4)").lastrowid
+        for n, t in enumerate((BAD, GOOD, BAD, GOOD), 1):
+            store.add_page(con5, rid, n, None, "ocr", None, "", t, "")
+        con5.commit()
+        d = fawaid.load()
+        d["items"].append({"id": "z", "fp": "fpx", "n": 3, "text": "س"})
+        common.write_json(fawaid.FILE, d)
+        second = [GOOD, BAD, GOOD, " ".join(GOOD.split()[:6])]          # الرابعةُ سقط منها كلام
+
+        class Fake:
+            ok, reason = True, ""
+            def read(self, i):
+                return readers.make_page(i + 1, body=second[i], method="ocr")
+            def close(self):
+                pass
+        keep_ = readers.open_book, readers.ocr.engine
+        readers.open_book, readers.ocr.engine = (lambda path, ocr=None: Fake()), (lambda name=None: Fake())
+        try:
+            stopped = murajaa.work(con5, lambda: True)
+            readers.open_book = lambda path, ocr=None: (_ for _ in ()).throw(OSError("غائب"))       # القرصُ مفصول
+            away = murajaa.work(con5, lambda: False) == 0
+            readers.open_book = lambda path, ocr=None: Fake()
+            seen = murajaa.work(con5, lambda: False)
+        finally:
+            readers.open_book, readers.ocr.engine = keep_
+        got = [(r["body"], r["read2"]) for r in con5.execute("SELECT body, read2 FROM pages WHERE book_id = ? ORDER BY n", (rid,))]
+        report(stopped == 0 and away and seen == 4 and got == [(GOOD, "waraqa"), (GOOD, "keep"), (BAD, "keep"), (GOOD, "keep")] and not murajaa.enabled(),
+               "مراجعةُ «ورقة» تبدّل الأضعفَ وحده، ولا تمسّ صفحةً فيها فائدة، وهي مطفأةٌ حتّى تُفعَّل", "%s %s %s" % (stopped, seen, [g[1] for g in got]))
+        store.delete_book_pages(con5, rid)
+        con5.execute("DELETE FROM books WHERE id = ?", (rid,))
+        con5.commit()
+        con5.close()
+        # ملفٌّ تالف لا يُكتب فوقه
+        fawaid.FILE.write_text('{"items": [', encoding="utf-8")
+        blank = fawaid.load()["items"] == []
+        kept_ = [x for x in common.DATA.glob("fawaid-تالف-*.json") if x.read_text(encoding="utf-8") == '{"items": [']
+        report(blank and len(kept_) == 1, "ملفُّ الفوائد إن تلف نُحّي ولم يُمحَ")
+        common.write_json(fawaid.FILE, {})
+        ok_ = wajiha._stand({"b": bk["id"], "n": 7}).get("ok") and next(x for x in wajiha.api_books({}) if x["id"] == bk["id"])["stand"] == 7
+        wajiha._stand({"b": bk["id"], "n": 1})
+        report(ok_ and not wajiha._stand(), "موضعُ الوقوف يُحفظ لكلّ كتابٍ ويُنسى بالرجوع إلى أوّله")
         lexicon.PAIRS.unlink()
         m = lexicon.marks("فال الله سبحانه ززززز".split())
         report(m == [0, 0, 0, 1] and not lexicon.doubt("فال", None, "الله"),
@@ -251,6 +337,104 @@ def main() -> int:
         x = TMP / "t.xlsx"
         tadqiq.to_xlsx(res["items"], x, "فصل.docx", res["coverage"])
         report(x.is_file() and x.stat().st_size > 1000, "تصديرُ نتيجة التدقيق إلى إكسل")
+        # الجزءُ والصفحة في الحواشي المقروءة آليًّا، وأرقامُ الحواشي كما كانت
+        flat = lambda t: layout.clean_ocr_foot(t).replace("\u200f", "")
+        want = {"انظر: المنهاج ٤٣٣/١. وله ٩/ ١٣٢": "انظر: المنهاج ١/٤٣٣. وله ٩/ ١٣٢", "الفتاوى ٤٠/٣ - ٤٧، ٨٧/٩": "الفتاوى ٣/٤٠ - ٤٧، ٩/٨٧",
+                "الدرء (٢٨/٥-٣٠).": "الدرء (٥/٢٨-٣٠).", "له ص١٨٥-١٨٦": "له ص١٨٥-١٨٦", "الفتاوى ١/٤٣٣": "الفتاوى ١/٤٣٣",
+                "كما قال فلان<٦-": "كما قال فلان(٦)", ")٣( انظر كذا": "(٣) انظر كذا", "سنة ١٤٢٠/٥/٣": "سنة ١٤٢٠/٥/٣"}
+        got = {k: flat(k) for k in want}
+        report(got == want, "الجزءُ والصفحة في الحاشية المقروءة آليًّا بترتيبهما", str([v for k, v in got.items() if v != want[k]]))
+        P = pathlib.Path
+        named = maktaba.folder_title(P("Aq12 منهاج السنة النبوية- ت فلان- دار- 1-3/02.pdf"))
+        report(named == ("منهاج السنة النبوية", 2) and maktaba.folder_title(P("كتبي/01.pdf")) is None
+               and maktaba.folder_title(P("منهاج السنة/الرد.pdf")) is None
+               and maktaba.folder_title(P("كتب العقيدة/01.pdf")) is None and maktaba.folder_title(P("مقالات الإسلاميين/The Study.pdf")) is None
+               and maktaba.folder_title(P("التمهيد للباقلاني/TMH.pdf")) == ("التمهيد للباقلاني", None), "عنوانُ الكتاب من مجلّده إن كان اسمُ ملفّه رقمًا", str(named))
+        con4 = store.connect()
+        rid = con4.execute("INSERT INTO books(path, title, unit, state) VALUES ('أرقام', 'أرقام', 'صفحة', 'done')").lastrowid
+        line = {"t": "انظر: المنهاج ٤٣٣/١", "l": "f"}
+        for n, pr in enumerate([None, 12, None, None, 15, 16, 1400, 18, 19, None], 1):
+            store.add_page(con4, rid, n, pr, "ocr", None, "", "", layout.ocr_text([line], False)[1], [line])
+        maktaba.fix_printed(con4, rid)
+        got = [r[0] for r in con4.execute("SELECT printed FROM pages WHERE book_id=? ORDER BY n", (rid,))]
+        report(got == [None, "12", "13", "14", "15", "16", "17", "18", "19", None], "الرقمُ المطبوع يُملأ بين رقمين متّفقين", str(got))
+        con4.execute("DELETE FROM meta WHERE key LIKE 'repair%'")
+        n = maktaba.repair(con4)
+        foot = store.page(con4, rid, 3)["foot"].replace("\u200f", "")
+        report(n == 10 and foot == "انظر: المنهاج ١/٤٣٣" and maktaba.repair(con4) == 0, "ما قُرئ من قبل تُصلح إحالاتُه بلا إعادة قراءة", "%s %s" % (n, foot))
+        store.delete_book_pages(con4, rid)
+        con4.execute("DELETE FROM books WHERE id=?", (rid,))
+        con4.commit()
+        con4.close()
+
+        # قارئُ «ورقة»: فصلُ الموصول ووصلُ المقطوع بشرطي التردّد والقاموس، بلا تبديل حرف
+        from readers import waraqa_ocr
+        line, lex = "الخبركرفيعوالاسم", {"الخبر", "كرفيع", "والاسم", "كتاب"}
+        g = [0.0] * len(line)
+        g[5], g[10] = 0.2, 0.9
+        part = lambda t: (lambda i, j: t[i:j])
+        two = "كتاب"
+        report(waraqa_ocr.cuts(g, part(line), lex.__contains__) == [5, 10]
+               and waraqa_ocr.cuts(g, part(line), None) == [10]
+               and waraqa_ocr.cuts([0, 0, 0.6, 0], part(two), lex.__contains__) == []
+               and waraqa_ocr.cuts([0, 0, 0.99, 0], part(two), lex.__contains__) == [2],
+               "قارئُ «ورقة»: المسافةُ المتردَّد فيها تُحسم بالقاموس وحدها")
+        # قاموسُ الشيوع: يرجّح بين ما تردّد فيه القارئ وحده، ولا يمسّ ما وثق به ولا الأرقام
+        from readers import kalimat
+        words = kalimat.Kalimat(kalimat.pack({"فصل": 300000, "قصل": 150, "في": 30000000, "الكتاب": 900000}))
+        seen = lambda t, gaps: [(c, i, gaps.get(i, 0.0), i) for i, c in enumerate(t[::-1])]
+        report(kalimat.choose("لصق", [("لصق", -0.6), ("لصف", -0.9)], words.weight) == "لصف"
+               and kalimat.choose("لصق", [("لصق", -0.01), ("لصف", -6.0)], words.weight) is None
+               and kalimat.choose("2لصق", [("2لصق", -0.6), ("3لصف", -0.7)], words.weight) is None
+               and kalimat.spaces(seen("فيالكتاب", {6: 0.3}), words.weight) == [6]
+               and kalimat.spaces(seen("فيالكتاب", {}), words.weight) == []
+               and kalimat.load() is not None,
+               "قاموسُ «ورقة»: يُرجَّح به ما تردّد فيه القارئُ وحده")
+        # السطرُ الذي أسقطه الكاشف: يُستنقذ إن خلا موضعُه، ولا يُستنقذ ما زاحم سطرًا ثابتًا أو جمع سطرين أو قصُر
+        sure = [(100, y, 900, y + 30) for y in (100, 150, 250, 300, 350, 400)]
+        lost = (100, 200, 900, 232)
+        report(waraqa_ocr.rescue(sure, sure + [lost, (100, 198, 900, 240), (100, 110, 900, 142), (100, 190, 900, 290), (950, 200, 990, 230)]) == [lost]
+               and waraqa_ocr.rescue(sure, [(100, 205, 900, 225)]) == [(100, 200, 900, 230)]
+               and waraqa_ocr.rescue(sure[:4], [lost]) == [],
+               "قارئُ «ورقة»: السطرُ الساقط يُستنقذ إن خلا موضعُه")
+        # الهامشُ المطبوع خارج إطار المتن: يُفصل، ويُقطع عنده السطرُ المقروء من الجانبين، ولا يُمسّ متنُ إطارٍ بلا هامش
+        from readers import layout
+        W, H = 600, 900
+        img = bytearray(b"\xff" * (W * H))
+        for y in range(60, 840):
+            for x in (40, 41, 450 + y // 150, 451 + y // 150):       # خطّان، والأيمنُ مائلٌ قليلًا
+                img[y * W + x] = 0
+        cols = layout.find_columns(bytes(img), W, H)
+        wd = lambda t, x, y: {"t": t, "x": x, "y": y, "w": 0.1, "h": 0.02}
+        row = lambda ws: {"t": " ".join(w["t"] for w in ws), "x": ws[-1]["x"], "y": ws[0]["y"], "h": 0.02, "size": 0.02,
+                          "w": ws[0]["x"] + 0.1 - ws[-1]["x"], "words": ws}
+        ys = [0.1 + 0.04 * i for i in range(20)]
+        inner = lambda y: [wd("متن", x, y) for x in (0.6, 0.45, 0.3, 0.1)]
+        got = layout.split_page([row([wd("هامش", 0.85, y)] + inner(y)) for y in ys], True, [], cols)
+        plain = [row(inner(y)) for y in ys]
+        report(len(cols) == 2 and got["body"].split() == ["متن"] * 80 and got["foot"].split() == ["هامش"] * 20
+               and layout.split_page(plain, True, [], cols) == layout.split_page(plain, True, []),
+               "الهامشُ المطبوع خارج الإطار يُفصل عن المتن", "%d خطوط: %s" % (len(cols), got["body"][:40]))
+        # كتابٌ اختير له قارئٌ غيرُ حاضر: لا يُقرأ بغيره، ويُذكر السبب، ويبقى ما قُرئ منه
+        con = store.connect()
+        row = con.execute("SELECT * FROM books WHERE kind = 'pdf' AND state = 'done' LIMIT 1").fetchone()
+        if row is not None:
+            before = con.execute("SELECT COUNT(*) FROM pages WHERE book_id = ?", (row["id"],)).fetchone()[0]
+            old, os.environ[waraqa_ocr.ENV] = os.environ.get(waraqa_ocr.ENV), str(TMP / "لا شيء")
+            keep, waraqa_ocr._ENGINE = waraqa_ocr._ENGINE, None
+            con.execute("UPDATE books SET reader = 'waraqa', state = 'pending' WHERE id = ?", (row["id"],))
+            con.commit()
+            import maktaba
+            maktaba.read_book(con, store.book(con, row["id"]), None)
+            now = store.book(con, row["id"])
+            after = con.execute("SELECT COUNT(*) FROM pages WHERE book_id = ?", (row["id"],)).fetchone()[0]
+            report(now["state"] == "error" and "ورقة" in now["error"] and before == after > 0,
+                   "القارئُ الغائب لا يُبدَّل بغيره، ولا يذهب ما قُرئ", "%s · %s · %s" % (now["state"], before, after))
+            waraqa_ocr._ENGINE = keep
+            os.environ.pop(waraqa_ocr.ENV)
+            if old:
+                os.environ[waraqa_ocr.ENV] = old
+        con.close()
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -270,8 +454,37 @@ def main() -> int:
             png = pg.get_pixmap(matrix=pymupdf.Matrix(3, 3), alpha=False).tobytes("png")
             got = arabic.normalize(" ".join(x["text"] for x in eng.recognize(png)))
             report("الرحمن" in got, "القراءةُ الآليّة (%s)" % eng.name, "قرأت: " + got[:60], core=False)
+            two = engine("waraqa")          # قارئٌ اختياريّ: يُفحص إن كان حاضرًا
+            if two.ok:
+                import subprocess      # القارئان في عمليّةٍ واحدة، ومحرّكُ النظام أوّلًا كما في maktaba (كانت تسقط)
+                code = ("import sys; sys.path.insert(0, %r); from readers.ocr import engine; "
+                        "sys.exit(0 if engine().ok and engine('waraqa').ok else 3)" % str(pathlib.Path(__file__).resolve().parent / "app"))
+                rc = subprocess.run([sys.executable, "-c", code], capture_output=True).returncode
+                report(rc == 0, "القارئان يعملان في عمليّةٍ واحدة", "رمزُ الخروج %s" % rc, core=False)
+                got = two.recognize(png)
+                text = arabic.normalize(" ".join(x["text"] for x in got))
+                spots = [w for x in got for w in x["words"]]
+                report("الرحمن" in text and all(0 <= w["x"] <= 1 and 0 < w["w"] <= 1 for w in spots)
+                       and [w["x"] for w in spots] == sorted((w["x"] for w in spots), reverse=True),
+                       "القراءةُ الآليّة (%s)" % two.name, "قرأت: " + text[:60], core=False)
     except Exception as e:
         report(False, "القراءةُ الآليّة", repr(e), core=False)
+
+    try:                                     # رفُّ «كتبي»: أجزاءُ الكتاب في بطاقة، وما لا يُعرف أنّه كتابٌ واحد لا يُجمع
+        import raff
+        row = lambda i, path, title: {"id": i, "path": "C:\\ك\\" + path, "title": title, "title_source": "file", "series": None,
+                                      "volume": None, "state": "done"}
+        rows = [row(1, "X12 كتاب المثال- 1-3\\02.pdf", "02"), row(2, "X12 كتاب المثال- 1-3\\01.pdf", "01"),
+                row(3, "X12 كتاب المثال- 1-3\\03.pdf", "كتاب المثال (ج٣)"),
+                row(4, "شتى\\1.pdf", "1"), row(5, "شتى\\2.pdf", "2"), row(6, "شتى\\أ.pdf", "كتاب أول"), row(7, "شتى\\ب.pdf", "كتاب ثان")]
+        g = raff.groups(rows)
+        ok = [i for i in sorted(g, key=lambda i: g[i][2])] == [2, 1, 3] and g[1][1] == "كتاب المثال"
+        raff.set_split([1, 2, 3], True)
+        ok = ok and not raff.groups(rows) and len(raff.groups(rows, keep_split=False)) == 3
+        raff.set_split([1, 2, 3], False)
+        report(ok and len(raff.groups(rows)) == 3, "جمعُ أجزاء الكتاب في «كتبي» وفصلُها", repr(g))
+    except Exception as e:
+        report(False, "جمعُ أجزاء الكتاب في «كتبي» وفصلُها", repr(e))
 
     print("النتيجة: %d من %d" % (sum(results), len(results)))
     shutil.rmtree(TMP, ignore_errors=True)

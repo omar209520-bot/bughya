@@ -9,3 +9,8 @@ winrt-Windows.Graphics.Imaging==3.2.1
 winrt-Windows.Media.Ocr==3.2.1
 winrt-Windows.Storage.Streams==3.2.1
 pywebview==6.2.1
+# قارئُ «ورقة» للكتب القديمة (app/readers/waraqa_ocr.py)
+numpy==2.5.5
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+pyclipper==1.4.0
